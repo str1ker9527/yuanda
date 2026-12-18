@@ -63,6 +63,8 @@ npm start
 
 ## 参与开发
 
+第一次接手，先读[开发交接指南](docs/CONTINUE_DEVELOPMENT.md)。里面有新电脑的启动步骤、人和 AI 接力修改的验收方法，以及复现已发布版本时需要核对的测试范围。
+
 ```sh
 npm test
 node scripts/test-source-exports.mjs
@@ -71,6 +73,6 @@ npm run test:all
 
 第一条运行模型和接口测试。第二条核对示例与当前导出器。最后一条会启动多个隔离的 Electron 窗口并重新生成部分演示文件，建议使用干净的源码副本。测试、打包和署名要求见 [贡献指南](docs/CONTRIBUTING.md)。
 
-[架构](docs/ARCHITECTURE.md) · [开发接口](docs/开发接口约定.md) · [文件说明](docs/文件说明.md) · [开发交接](docs/CONTINUE_DEVELOPMENT.md) · [安全与隐私](docs/SECURITY.md) · [项目说明](docs/PROJECT_OVERVIEW.md)
+[架构](docs/ARCHITECTURE.md) · [开发接口](docs/开发接口约定.md) · [文件说明](docs/文件说明.md) · [安全与隐私](docs/SECURITY.md) · [项目说明](docs/PROJECT_OVERVIEW.md)
 
 应用与自有示例采用 [MIT 许可证](LICENSE)，第三方依赖保留各自许可证。原搭是独立项目，与 Axure 无隶属或授权关系。仓库不含 Axure 程序、反编译产物或商业元件库。

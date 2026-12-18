@@ -38,8 +38,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 6802,
-      "sha256": "e7248c6a8a26ed47f28ebc4a97783a5d11a5c0b09b57153e88a1a4e2c673f874"
+      "bytes": 6969,
+      "sha256": "1ffb352292568155bc01b3dc247675cb3681b4263852a2b60ea7e98e4750b0a4"
     },
     {
       "path": "app/agent-files.mjs",
@@ -458,8 +458,8 @@
     },
     {
       "path": "docs/CONTINUE_DEVELOPMENT.md",
-      "bytes": 9233,
-      "sha256": "b4d9666e14e9665969ce3aaf31711b13ac39cd25f606871dd4f477fdd6d6e95c"
+      "bytes": 13452,
+      "sha256": "cd7c30b5fdb0b34f3420d3140564e8132c5455f813dbff5d0355d8ce32c3f5de"
     },
     {
       "path": "docs/CONTRIBUTING.md",
@@ -493,8 +493,8 @@
     },
     {
       "path": "docs/ROADMAP.md",
-      "bytes": 5769,
-      "sha256": "03a3c087d6e72d7f8fea0204b3d22fad388cda447debfbec5a7e35b5fd08f121"
+      "bytes": 6059,
+      "sha256": "a1e2bd7ffab97a4bea30128068226dc4d7d004cc7828419c8352a9a9d4f98a7f"
     },
     {
       "path": "docs/SECURITY.md",
