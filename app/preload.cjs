@@ -5,7 +5,7 @@ async function invoke(name, ...args) {
   if (!result.ok) { const error = new Error(result.error.message); error.code = result.error.code; throw error; }
   return result.value;
 }
-for (const name of ['getState','getSchema','validateCommands','command','undo','redo','newProject','openProject','saveProject','saveProjectAs','exportHtml','preview','exportRp','importImage','markInternalClipboard','readPasteSource','writeClipboardImage','getAgentInfo','setSelection','openFolder','libraryList','libraryCreate','libraryEdit','libraryRemove','libraryLoad','librarySaveSelection','libraryReveal','libraryExport']) {
+for (const name of ['getState','getSchema','validateCommands','command','undo','redo','newProject','openProject','saveProject','saveProjectAs','exportHtml','preview','exportRp','importImage','readScreenshot','suggestText','cancelSuggestion','markInternalClipboard','readPasteSource','writeClipboardImage','getAgentInfo','setSelection','openFolder','libraryList','libraryCreate','libraryEdit','libraryRemove','libraryLoad','librarySaveSelection','libraryReveal','libraryExport']) {
   api[name] = (...args) => invoke(name, ...args);
 }
 api.importDroppedImages = async (files, context) => {

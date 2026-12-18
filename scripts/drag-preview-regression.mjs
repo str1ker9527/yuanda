@@ -11,6 +11,7 @@ import {DocumentEngine,createBlankProject,makeNode,validateProject} from '../app
 import {captureLibraryItem} from '../app/core/library-model.mjs';
 import {getNodeBounds} from '../app/core/widget-geometry.mjs';
 
+if (process.platform === 'darwin') app.setActivationPolicy('prohibited');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const runtime=path.join(root,'.local','drag-preview-ui');mkdirSync(runtime,{recursive:true});
 const runDirectory=mkdtempSync(path.join(runtime,'run-'));
@@ -50,12 +51,22 @@ async function run(){
   const js=code=>win.webContents.executeJavaScript(code),waitFor=async(predicate,label,max=3000)=>{const deadline=Date.now()+max;while(Date.now()<deadline){if(await predicate())return;await delay(25);}throw new Error(`等待超时：${label}`);};
   await win.loadFile(path.join(root,'app/renderer/index.html'));win.webContents.focus();
   await waitFor(()=>js('!!window.YuandaDragPreview&&!!window.YuandaEditor?.getState()'),'拖动模块');
-  await js(`window.__dragTrace=[];for(const type of ['pointerdown','pointermove','pointerup','gotpointercapture','lostpointercapture','keydown'])document.addEventListener(type,event=>window.__dragTrace.push({type,trusted:event.isTrusted,target:event.target.id||event.target.className,key:event.key}),true);window.__dragErrors=[];window.addEventListener('error',event=>window.__dragErrors.push(event.message));`);
+  await js(`window.__dragTrace=[];for(const type of ['wheel','pointerdown','pointermove','pointerup','gotpointercapture','lostpointercapture','keydown'])document.addEventListener(type,event=>window.__dragTrace.push({type,x:event.clientX,y:event.clientY,trusted:event.isTrusted,target:event.target.id||event.target.className,key:event.key}),true);window.__dragErrors=[];window.addEventListener('error',event=>window.__dragErrors.push(event.message));`);
   const mouse=async(type,point)=>{win.webContents.sendInputEvent({type,x:Math.round(point.x),y:Math.round(point.y),...(type==='mouseMove'?{button:'left'}:{button:'left',clickCount:1})});await delay(35);};
   const key=async(keyCode,modifiers=[])=>{win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});await delay(60);};
   const center=async selector=>{const result=await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw new Error('缺少目标 '+${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return {x,y,hit:e.contains(document.elementFromPoint(x,y))};})()`);assert(result.hit,`目标被遮挡 ${selector}`);return result;};
   const target=()=>js(`(()=>{const r=document.querySelector('#canvas-viewport').getBoundingClientRect();return {x:Math.round(r.left+r.width*.42),y:Math.round(r.top+r.height*.42)};})()`);
-  const begin=async(selector,to=undefined)=>{const from=await center(selector);await mouse('mouseMove',from);await mouse('mouseDown',from);const point=to||await target();for(let step=1;step<=6;step++)await mouse('mouseMove',{x:from.x+(point.x-from.x)*step/6,y:from.y+(point.y-from.y)*step/6});await waitFor(()=>js('!!window.YuandaDragPreview.getState()?.active'),'随动预览');return point;};
+  const begin = async (selector,to) => {
+    const from = await center(selector);
+    await mouse('mouseMove',from);
+    await mouse('mouseDown',from);
+    const point = to || await target(), fromIndex = await js('__dragTrace.length');
+    for(let step=1;step<=6;step++) await mouse('mouseMove',{x:from.x+(point.x-from.x)*step/6,y:from.y+(point.y-from.y)*step/6});
+    await waitFor(()=>js('!!window.YuandaDragPreview.getState()?.active'),'随动预览');
+    // Chromium may coalesce moves, so wait for this drag's final pointer position.
+    await waitFor(()=>js(`__dragTrace.slice(${fromIndex}).some(e=>e.type==='pointermove'&&e.x===${Math.round(point.x)}&&e.y===${Math.round(point.y)})`),'目标位置收到指针');
+    return point;
+  };
   const snapshot=()=>js(`(()=>{const root=document.querySelector('#yuanda-drag-preview'),bounds=root?.querySelector('.yuanda-drag-bounds')?.getBoundingClientRect(),nodes=[...(root?.querySelectorAll('[data-preview-node-id]')||[])];return {state:window.YuandaDragPreview.getState(),bounds:bounds?{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height}:null,nodes:nodes.map(n=>({text:n.textContent,fills:[...n.querySelectorAll('.yuanda-style-decoration path[fill]')].map(p=>p.getAttribute('fill')),width:n.getBoundingClientRect().width,height:n.getBoundingClientRect().height,images:[...n.querySelectorAll('img')].map(i=>({src:i.src,complete:i.complete,width:i.naturalWidth}))})),dimensions:root?.querySelector('.yuanda-drag-dimensions')?.textContent,selection:window.YuandaEditor.getSelection()};})()`);
   const evidence=[];
   const capture=async name=>{await delay(80);const file=path.join(runDirectory,`${name}.png`);await writeFile(file,(await win.webContents.capturePage()).toPNG());evidence.push(file);};
@@ -89,6 +100,74 @@ async function run(){
   await check('active-zoom-and-scroll-refresh-preview-position',async()=>{
     const revision=engine.revision,point=await begin('.library-widget[data-library-type="button"]');await js('window.YuandaEditor.setZoom(1.5)');await mouse('mouseMove',point);let middle=await snapshot();assert.equal(middle.nodes[0].width,240);assert.equal(middle.nodes[0].height,66);const firstX=middle.state.point.x;
     await js("document.querySelector('#canvas-viewport').scrollLeft+=120");await delay(80);middle=await snapshot();assert(middle.state.point.x>firstX);assert(Math.abs(middle.bounds.x-point.x)<1);assert(Math.abs(middle.bounds.y-point.y)<1);await capture('button-mid-drag-150pct-scrolled');await mouse('mouseUp',point);await waitFor(()=>engine.revision===revision+1,'拖动途中缩放滚动后落地');assert.equal(engine.getSnapshot().pages[0].nodes[0].x,middle.state.point.x);
+  });
+  // Simulate the Chromium wheel input path. These checks cannot certify a physical trackpad.
+  for (const mode of ['pan', 'zoom']) await check('wheel-before-drop-and-during-node-' + mode, async () => {
+    await fixture([{type:'updatePage',pageId:'home',patch:{width:2400,height:1800}}]);
+    const view = () => js(`(() => {
+      const r = document.querySelector('#board').getBoundingClientRect();
+      return { left:r.left, top:r.top, scale:r.width/2400 };
+    })()`);
+    const wheel = async (point, deltaX, deltaY, modifiers=[]) => {
+      const old = await view();
+      win.webContents.sendInputEvent({type:'mouseWheel',...point,deltaX,deltaY,canScroll:true,hasPreciseScrollingDeltas:true,modifiers});
+      await waitFor(async () => {
+        const v = await view();
+        return modifiers.length ? v.scale !== old.scale : v.left !== old.left && v.top !== old.top;
+      }, '画布响应滚轮');
+      await delay(90);
+    };
+    const close = (actual, expected) => assert(Math.abs(actual-expected)<.04, `actual ${actual} vs expected ${expected}`);
+    const point = await target();
+    await mouse('mouseMove',point);
+    await wheel(point,-176,-122);
+    const panned = await view();
+    const frame = await js(`(() => {
+      const el = document.querySelector('#board'), style = getComputedStyle(el);
+      return [el.clientLeft, el.clientTop, style.outlineWidth, style.outlineStyle];
+    })()`);
+    assert.deepEqual(frame,[0,0,'1px','solid']);
+    await wheel(point,0,mode==='pan'?80:-80,[mode==='pan'?'control':'meta']);
+    const initial = await view();
+    assert(mode==='pan' ? initial.scale>panned.scale : initial.scale<panned.scale);
+    const revision = engine.revision;
+    await begin('.library-widget[data-library-type="button"]',point);
+    const middle = await snapshot();
+    close(middle.bounds.x,point.x); close(middle.bounds.y,point.y);
+    await mouse('mouseUp',point);
+    await waitFor(()=>engine.revision===revision+1, '滚轮后放入按钮');
+    const node = engine.getSnapshot().pages[0].nodes[0];
+    close(node.x,(point.x-initial.left)/initial.scale); close(node.y,(point.y-initial.top)/initial.scale);
+    const placed = await js(`(() => {const r=document.querySelector('#nodes .design-node').getBoundingClientRect();return {x:r.x,y:r.y}})()`);
+    close(placed.x,middle.bounds.x); close(placed.y,middle.bounds.y);
+    const click = async at => { for (const type of ['mouseMove','mouseDown','mouseUp']) await mouse(type,at); };
+    const start = {x:point.x+36,y:point.y+16}, end = {x:start.x+89,y:start.y+57};
+    await click({x:point.x-48,y:point.y-48});
+    assert.deepEqual(await js('YuandaEditor.getSelection().nodeIds'),[]);
+    await click(start);
+    assert.deepEqual(await js('YuandaEditor.getSelection().nodeIds'),[node.id]);
+    await mouse('mouseDown',start);
+    await mouse('mouseMove',{x:start.x+20,y:start.y+12});
+    await mouse('mouseMove',end);
+    await waitFor(()=>js(`__dragTrace.some(e=>e.type==='pointermove' && e.x===${end.x} && e.y===${end.y})`),'移动元件');
+    if(mode==='pan') await wheel(end,-47,-35);
+    else await wheel(end,0,80,['control']);
+    // Leave the pointer stationary. The preview and final drop must include the
+    // scroll or zoom that happened after the last pointermove.
+    const final = await view();
+    const x = node.x+(end.x-final.left)/final.scale-(start.x-initial.left)/initial.scale;
+    const y = node.y+(end.y-final.top)/final.scale-(start.y-initial.top)/initial.scale;
+    const preview = await js(`(() => {const r=document.querySelector('#nodes .design-node').getBoundingClientRect();return {x:r.x,y:r.y}})()`);
+    assert.equal(engine.revision,revision+1);
+    await mouse('mouseUp',end);
+    await waitFor(()=>engine.revision===revision+2, '拖动后只提交一次');
+    const moved = engine.getSnapshot().pages[0].nodes[0];
+    close(moved.x,x); close(moved.y,y);
+    close(preview.x,final.left+x*final.scale); close(preview.y,final.top+y*final.scale);
+    assert(await js(`__dragTrace.filter(e=>e.type==='wheel'&&e.trusted).length>=3`));
+    await key('Z',['control']);
+    await waitFor(()=>engine.revision===revision+3,'撤销移动');
+    assert.deepEqual(engine.getSnapshot().pages[0].nodes,[node]);
   });
   await check('component-multiple-nodes-png-visible-before-drop',async()=>{
     await js("window.YuandaDock.show('components');window.YuandaDock.activate('components')");const before=engine.getSnapshot(),revision=engine.revision,point=await begin('.component-name');await delay(100);const middle=await snapshot();assert.equal(middle.state.kind,'component');assert.equal(middle.nodes.length,3);assert(middle.nodes.some(node=>node.text==='带图片的原始按钮'));assert(middle.nodes.some(node=>node.images.some(image=>image.complete&&image.width===2)));assert.equal(engine.revision,revision);await capture('component-png-mid-drag');await mouse('mouseUp',point);await waitFor(()=>engine.revision===revision+1,'母版落地');const page=engine.getSnapshot().pages[0];assert.equal(page.nodes.length,3);assert.equal(page.groups.length,1);assert.equal(page.groups[0].componentId,'drag-card');assert.equal(page.nodes.find(node=>node.type==='image').src,png);await key('Z',['control']);await waitFor(()=>engine.revision===revision+2,'母版一笔撤销');assert.deepEqual(engine.getSnapshot(),before);

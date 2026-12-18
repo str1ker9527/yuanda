@@ -17,6 +17,11 @@
   <link rel="stylesheet" href="drag-preview.css">
   <link rel="stylesheet" href="docking-enhancements.css">
   <link rel="stylesheet" href="editor-shell.css">
+  <link rel="stylesheet" href="start.css">
+  <link rel="stylesheet" href="fidelity.css">
+  <link rel="stylesheet" href="html-import.css">
+  <link rel="stylesheet" href="screenshot.css">
+  <link rel="stylesheet" href="selection-assistant.css">
 </head>
 <body>
   <svg class="icon-definitions" aria-hidden="true"><defs>
@@ -52,6 +57,12 @@
     <div class="document-title"><input id="project-name" aria-label="项目名称" spellcheck="false"><span id="save-status">正在打开</span></div>
     <div class="top-actions">
       <button id="new-project" title="新建项目">新建</button><button id="open-project" title="打开项目 Ctrl+O">打开</button><button id="save-project" title="保存 Ctrl+S">保存</button>
+      <div id="fidelity-picker" role="group" aria-label="项目保真度">
+        <span>保真度</span>
+        <button data-fidelity="low" aria-label="低保真" title="低保真 · 灰阶和直角，保留原始样式">低</button>
+        <button data-fidelity="medium" aria-label="中保真" title="中保真 · 淡化色彩，简化装饰">中</button>
+        <button data-fidelity="high" aria-label="高保真" title="高保真 · 展示原始样式和全部手动调整">高</button>
+      </div>
       <span class="top-divider"></span><button id="preview-project" class="preview-button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>预览</button>
       <div class="dropdown"><button id="export-toggle" class="primary-button" aria-expanded="false">导出<svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button><div id="export-menu" class="dropdown-menu" hidden><button id="export-rp">Axure 项目 .rp<span>基础图形、图片和页面跳转</span></button><button id="export-html">可交互 HTML<span>一个文件，离线也能打开</span></button><button id="save-as">原搭工程备份<span>保留全部可编辑内容（.yuanda）</span></button></div></div>
     </div>
@@ -89,9 +100,38 @@
       <div class="canvas-frame"><div id="ruler-x" aria-hidden="true"></div><div id="ruler-y" aria-hidden="true"></div><div id="canvas-viewport" class="canvas-viewport" tabindex="0" aria-label="设计画布">
         <div id="canvas-world" class="canvas-world"><div id="board-shell" class="board-shell"><div id="board" class="board"><div id="nodes"></div><div id="selection-overlay"></div><div id="marquee" hidden></div></div></div></div>
       </div></div>
-      <section id="agent-panel" class="agent-panel" hidden>
-        <div class="agent-header"><div><svg class="icon"><use href="#i-agent"/></svg><strong>Agent 工作台</strong><span class="agent-subtitle">直接操作 · 支持撤销</span></div><button id="agent-close" class="small-icon" title="收起工作台" aria-label="收起工作台"><svg class="icon"><use href="#i-close"/></svg></button></div>
-        <div class="agent-content"><div class="agent-description"><p id="agent-status">正在读取连接信息</p><p class="agent-explain">接入 MCP 后，Codex 等本地 Agent 可以直接修改当前画布、选择元件、保存和导出，无需粘贴指令。右侧保留手动批量操作入口。</p><div class="agent-example-buttons"><button id="agent-example-style">试试：换个配色</button><button id="agent-example-card">试试：添加卡片</button></div><button id="copy-agent-info" class="text-button">复制 Agent 接入说明</button></div><div class="agent-editor"><textarea id="agent-commands" spellcheck="false" aria-label="Agent 指令批次" placeholder='可选：粘贴 {"commands": [...]} 或指令数组'></textarea><div class="agent-editor-footer"><span id="agent-validation">应用前会检查整批指令</span><button id="agent-review" class="secondary-button">检查指令</button><button id="agent-apply" class="primary-button" disabled>应用修改</button></div></div></div>
+      <section id="agent-panel" class="agent-panel" aria-label="Agent 工作台" hidden>
+        <div class="agent-header">
+          <div><svg class="icon"><use href="#i-agent"/></svg><strong>Agent 工作台</strong><span id="agent-status" role="status">正在读取本机入口状态</span></div>
+          <button id="agent-close" class="small-icon" title="收起工作台" aria-label="收起工作台"><svg class="icon"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="agent-content">
+          <div class="agent-description">
+            <strong>1　配置外部客户端</strong>
+            <p>保持原搭打开。将 TOML 合并到受信任项目的 <code>.codex/config.toml</code>，再重载 Codex。其他 MCP 客户端可选 JSON。</p>
+            <div class="agent-config-buttons">
+              <button id="copy-agent-toml" disabled>复制 Codex 配置 (TOML)</button>
+              <button id="copy-agent-json" disabled>复制 MCP 配置 (JSON)</button>
+            </div>
+            <strong>2　在客户端核对连接</strong>
+            <p>在演示副本里选中一个元件，把提问发到客户端，核对工程、页面和选区。</p>
+            <button id="copy-agent-prompt" disabled>复制首次只读提问</button>
+          </div>
+          <div class="agent-editor">
+            <div class="agent-example-buttons">
+              <label for="agent-commands">手动指令</label>
+              <button id="agent-example-style">换个配色</button>
+              <button id="agent-example-card">添加卡片</button>
+            </div>
+            <textarea id="agent-commands" spellcheck="false" aria-describedby="agent-validation" placeholder='无需 AI。点上方示例，或粘贴 JSON 指令批次，如 {"commands": [...]}。'></textarea>
+            <div id="agent-validation" role="status">应用前会检查整批指令</div>
+            <div class="agent-editor-footer">
+              <button id="agent-review" class="secondary-button">检查指令</button>
+              <button id="agent-apply" class="primary-button" disabled>应用修改</button>
+            </div>
+          </div>
+        </div>
+        <p class="agent-privacy">外部模型可能收到完整工程、素材和本机路径。请勿粘贴连接文件内容或令牌。</p>
       </section>
       <footer class="statusbar"><span id="selection-status">准备就绪</span><span id="document-status">原创实现 · 本地编辑</span></footer>
     </section>
@@ -110,6 +150,7 @@
   </main>
   <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>
   <dialog id="message-dialog"><div class="dialog-heading"><h2 id="dialog-title"></h2><button id="dialog-close" class="small-icon" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="dialog-content"></div><div class="dialog-footer"><button id="dialog-ok" class="primary-button">知道了</button></div></dialog>
+  <script src="start.js"></script>
   <script src="docking.js"></script><script src="renderer.js"></script><script src="movement-model.js"></script><script src="workspace-tools.js"></script><script src="advanced-tools.js"></script><script type="module" src="vector-tools.js"></script>
   <script type="module" src="navigation-tools.js"></script>
   <script type="module" src="view-tools.js"></script>
@@ -119,5 +160,8 @@
   <script type="module" src="style-tools.js"></script>
   <script type="module" src="drag-preview.js"></script>
   <script type="module" src="editor-shell.js"></script>
+  <script type="module" src="html-import.js"></script>
+  <script type="module" src="screenshot.js"></script>
+  <script type="module" src="selection-assistant.js"></script>
 </body>
 </html>

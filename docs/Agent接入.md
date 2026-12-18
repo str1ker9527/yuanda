@@ -1,20 +1,111 @@
-# 本地 Agent 接入（0.2.0-preview.11）
+# 用 MCP 连接原搭
 
-原搭 0.2 的人工操作和 Agent 指令进入同一个文档引擎。Agent 可以创建、修改、删除页面、页面文件夹和元件，配置样式、母版、变量、动态面板、数据列表、自适应视图和交互；修改会出现在对应界面，并进入同一份撤销记录。
+原搭可以独立画原型。需要 AI 协作时，在 Codex 等外部客户端对话，原搭负责显示、编辑、保存和预览。两边共同修改当前窗口的一份工程，共用撤销记录。当前源码的应用版本为 `0.2.0-preview.13`，编辑契约为 `schemaRevision: 20`。历史开发包的契约可能不同，请以实际窗口返回的结果为准。
 
-新版增加了**标准 MCP 直接控制入口**。Codex 等支持 MCP 的 Agent 可以直接读取当前项目、创建和修改元件、切换选区、撤销重做、保存工程以及导出 HTML/RP。你不需要把命令复制到「Agent 工作台」。软件没有内置大模型账户或云端聊天服务；Agent 通过本机接口操作你正在打开的原搭窗口。
+若只想改一句话，Mac 可直接从「编辑 → 用助手改写选中文字」发起单次改写，无需在工程里配置 MCP。此功能使用已安装并登录的 Codex，联网请求包含选区原文和改写要求。若要从需求生成多页原型、检查或调整交互，请按下文连接。也可先练习[业务遗漏确认](业务遗漏确认.md)。
 
-MCP 是可调用的工具接口；Skill 可以补充工作习惯和设计方法，本身不能代替写入接口。本版使用 MCP → 已鉴权本机 HTTP → 同一个文档引擎，人工与 Agent 共享校验、画布和撤销记录。MCP 不操作鼠标，也不能读取任意文件或执行系统命令。
+## 第一次连接
 
-发布和测试状态以对应版本的交付记录为准。旧版 preview.6 的 HTTP 入口不会因为新增配置而获得本版能力。MCP 协议测试通过、桌面联调通过、Codex 当前会话已发现工具是三个不同状态；不要把安装配置成功当作当前会话已经连接。
+1. **在原搭打开工程副本。** Mac 打开 `原搭.app`，Windows 打开 `原搭.exe`。从源码开发时，在仓库根目录完成 `node scripts/setup.mjs` 后运行 `npm start`。启动后先确认打开的是演示副本。在画布选中一个普通文字或按钮，保持窗口运行。
+2. **配置本地客户端。** 打开顶部工具栏的「Agent 工作台」。用 Codex 时点「复制 Codex 配置 (TOML)」，将服务段合并到受信任项目的 `.codex/config.toml`。使用支持 `mcpServers` 的客户端时点「复制 MCP 配置 (JSON)」。配置只放在本机，避免粘贴到对话框。
+3. **先只读核对。** 让客户端重新加载配置，点「复制首次只读提问」，把问题发到客户端对话，也可直接使用下方第一段话。工作台的「本机入口已就绪」和请求次数只反映本机服务状态。请用返回的工程、页面和选区确认连接正确。
+4. **用一次小改动验证写入。** 看到的页面和选区正确后，再发第二段。在原搭核对画布，按 Mac `⌘Z` 或 Windows `Ctrl+Z` 撤销。预检通过后仍需实际提交，才能在画布看到改变。
 
-图片可通过 `setImageOptions` 调色、翻转、设置角部或叠字，也可用 `cropImage`、`sliceImage`、`replaceImage`、`fitImage`、`clearImage`。先从 schema 读取限制和真实元件 ID，再携带 expectedRevision 提交。图片内容在全部视图共享；外框尺寸才按 viewCommands 的范围处理。图片 src 是内嵌数据，不是电脑文件路径；HTTP 不提供任意文件读取。
+> 请只用原搭 MCP 只读核对当前工程。告诉我工程名、当前页、选区中的元件和版本号，不要修改、保存或导出。如果无法读取，请说明在哪一步失败。
 
-样式契约以运行窗口返回的 schemaRevision 为准，preview.11 源码为 13；连接旧版时以实际返回值为准：Agent 可以修改字体/行距/字距、渐变或图片填充、独立边框/圆角、阴影、模糊、过渡和旋转原点。先查询 schema；复合字段整体替换，例如提交完整 padding 四边，不能只给一个 top。状态字段省略表示跟随基础值；修改局部样式保留命名样式关联，并记录局部覆盖；清除覆盖可恢复继承。
+> 只将我选中的这一个普通文字或按钮改为“申请体验”。保留位置、样式和交互。先预检，通过后提交，重新读取并告诉我实际变化。不保存、不导出。
 
-视图编辑需要明确范围。例如让 Agent “只调整手机布局”，应读取视图 ID，再使用 `viewCommands`，指定 `viewId` 与 `scope:"current"`；不要根据编辑器当前选中的视图猜测。指定 `scope:"all"` 才表示全部视图。文字和交互共享，改变它们会作用于所有布局。实例平移使用 `moveNodes`，而非分别修改每个关联元件。
+`yuanda_get_state` 会把完整项目、内嵌资源和部分本机路径返回给客户端。MCP 桥通过本机回环地址工作，外部模型仍可能接收这些信息。首次试用请使用不含敏感内容的演示工程。`connection.json` 含临时令牌，交给本机桥接程序读取，勿粘贴其内容、提交到仓库或写入配置。
 
-## 直接整理页面目录
+## MCP 配置与启动
+
+**开发包。** 打包脚本会在版本目录生成 `Agent-Codex配置.toml` 和 `Agent-MCP配置.json`。前者适用于使用 TOML 的 Codex 配置，后者适用于读取 `mcpServers` 的客户端。保留整个版本目录，并确保可写。移动应用、换电脑或复制便携版后，请按当前工作台提供的绝对路径更新配置，原文件仍可能指向原打包位置。
+
+**Codex 项目配置。** 在受信任项目的 `.codex/config.toml` 中合并以下服务段。已有同名服务时更新该段，保留其他配置。不要提交含本机路径的配置。下面是 Mac 开发包的写法，`/path/to/release` 代表实际包含 `原搭.app` 的目录，需替换三处。
+
+```toml
+[mcp_servers.yuanda]
+command = '/path/to/release/原搭.app/Contents/MacOS/Electron'
+args = ['/path/to/release/原搭.app/Contents/Resources/app/scripts/yuanda-mcp.mjs', '--connection', '/path/to/release/data/connection.json']
+enabled = true
+
+[mcp_servers.yuanda.env]
+ELECTRON_RUN_AS_NODE = '1'
+```
+
+**Windows 开发包。** 可以使用生成的 TOML。若手写配置，请在下面三处将 `<版本目录>` 替换为实际目录的绝对路径，保留单引号与环境变量。客户端启动的 stdio 桥不会替你打开编辑器或切换工程。
+
+```toml
+[mcp_servers.yuanda]
+command = '<版本目录>\原搭.exe'
+args = ['<版本目录>\resources\app\scripts\yuanda-mcp.mjs', '--connection', '<版本目录>\data\connection.json']
+enabled = true
+
+[mcp_servers.yuanda.env]
+ELECTRON_RUN_AS_NODE = '1'
+```
+
+**源码开发。** 可直接沿用工作台返回的 Electron 命令及环境变量。若使用独立 Node.js，改用以下配置并去掉该服务的 `ELECTRON_RUN_AS_NODE`。把 `command` 替换为真实 Node 可执行文件的绝对路径，避免图形客户端找不到终端里的 Node。可在仓库根目录运行 `node -p "process.execPath"` 查询。
+
+```toml
+[mcp_servers.yuanda]
+command = '/path/to/node'
+args = ['/path/to/yuanda/scripts/yuanda-mcp.mjs', '--connection', '/path/to/yuanda/.local/yuanda-agent/connection.json']
+enabled = true
+```
+
+### 路径速查
+
+表中的路径相对各自根目录，填入客户端前转换成绝对路径。源码根目录包含 `package.json`，开发包根目录默认是 `dist/原搭-0.2.0-preview.13`。下表是普通运行路径，自动化测试使用独立目录。
+
+| 启动方式 | MCP 可执行文件 | stdio 脚本 | 连接文件 |
+| --- | --- | --- | --- |
+| 源码，独立 Node | 系统 Node 可执行文件 | `scripts/yuanda-mcp.mjs` | `.local/yuanda-agent/connection.json` |
+| Mac 开发包 | `原搭.app/Contents/MacOS/Electron` | `原搭.app/Contents/Resources/app/scripts/yuanda-mcp.mjs` | `data/connection.json` |
+| Windows 开发包 | `原搭.exe` | `resources/app/scripts/yuanda-mcp.mjs` | `data/connection.json` |
+
+两种开发包都用 `ELECTRON_RUN_AS_NODE=1` 启动桥，无需另装 Node。Mac 的 `data`、`projects` 和 `exports` 与 `原搭.app` 同级。源码运行时新工程默认写入 `samples/yuanda`，导出写入 `exports`。正常退出会删除连接文件，下次启动可能更换端口和令牌。桥每次调用重新读取文件。源码与开发包同时运行时，先核对连接文件指向的窗口。
+
+## 12 个 MCP 工具
+
+| MCP 工具 | 用途与输入 |
+| --- | --- |
+| `yuanda_get_state` | `{}`，读取完整项目、版本、选区、保存状态和能力 |
+| `yuanda_get_schema` | `{}`，读取运行窗口的实际编辑契约 |
+| `yuanda_get_selection` | `{}`，返回选区、项目 ID 与修订号 |
+| `yuanda_list_libraries` | `{}`，列出已登记库 |
+| `yuanda_get_library` | `{libraryId}`，读取一个已登记库 |
+| `yuanda_validate_commands` | `{expectedRevision,commands,label?}`，只检查，不修改 |
+| `yuanda_apply_commands` | `{expectedRevision,commands,label?}`，原子应用一批修改 |
+| `yuanda_undo` / `yuanda_redo` | `{expectedRevision}`，撤销或重做 |
+| `yuanda_select` | `{expectedRevision,pageId,nodeIds}`，同步桌面选区 |
+| `yuanda_save` | `{expectedRevision,name?}`，保存工程。传名称会另存并切换当前路径 |
+| `yuanda_export` | `{expectedRevision,format:"html"或"rp",name?}`，导出到 exports 新文件 |
+
+### 保存、导出与失败恢复
+
+- `yuanda_save` 不传 `name` 时，已打开的工程写回原路径，尚无路径的工程在默认项目目录新建。传 `name` 时即使已有路径也会另存到默认项目目录，并改用新文件作为当前工程。请核对返回的 `path`。
+- `yuanda_export` 在 `exports` 生成新文件，不改变当前工程路径或未保存标记。工程修改后要保留可编辑设计，请另外保存 `.yuanda`。HTML 用于演示，RP 只支持有限内容。
+- 新文件仅接受文件名，不能指定路径。建议用 1–100 个字符且不含扩展名的名称。重名时依次追加 `-2`、`-3` 等。撤销编辑不会删除新文件或恢复磁盘上的旧文件。
+- `yuanda_undo`、`yuanda_redo` 操作共享历史的上一步。人工与 AI 交替操作时，先核对最后一次变动。一次有效批次对应一次撤销。
+
+| 现象或错误 | 处理办法 |
+| --- | --- |
+| 没有原搭工具 | 检查服务是否启用、路径及环境变量是否与当前开发包对应。重新加载客户端配置或新建会话后查工具列表。 |
+| `APP_NOT_RUNNING`、`INVALID_CONNECTION`、`UNAUTHORIZED` | 确认应用已打开，重新核对当前窗口提供的连接文件路径。不要复制旧文件或手填令牌。 |
+| `CONNECTION_FAILED`、超时或无法解析回执 | 写入可能已完成。先重读项目、版本和文件结果，再决定是否重试，避免重复添加或重复导出。 |
+| `CAPABILITY_UNAVAILABLE` | 运行窗口未声明所需能力。检查应用与桥接脚本的版本，按实际契约调整。 |
+| 预检通过但画布未变化 | 核实客户端是否有写权限、是否等待确认、是否实际调用 `yuanda_apply_commands`。无实质变化的命令也不会新增历史。 |
+| `REVISION_CONFLICT` | 重读工程、选区和最新版本，确认人工修改，重算命令再预检。禁止只改版本数字重发旧批次。 |
+| `BUSY` 或画布上有未解决的输入冲突 | 先结束文件对话框或在画布处理草稿，再重读状态。保存、导出、切换选区都可能先触发未提交输入的处理。 |
+| `COMMAND_ERROR`、`VALIDATION_ERROR` | 检查返回的对象 ID、列、绑定字段和数据类型。改正后整批重新预检。 |
+| RP 导出被拒 | 阅读不支持项，保留完整工程，改用 HTML 演示。除非用户明确要求，不应删除原型内容来绕过限制。 |
+
+## 连接后的操作示例
+
+对话中的澄清、草稿和人机接力方法见源码仓库的[让 Codex 用原搭画原型](Codex原型对话.md)。以下操作只使用原搭提供的工具，客户端负责理解自然语言。
+
+### 直接整理页面目录
 
 **窗口：原搭主窗口。**打开 `samples/yuanda/页面目录体验.yuanda`；便携版也可从自身 `projects/页面目录体验.yuanda` 打开。保持窗口运行。
 
@@ -22,13 +113,13 @@ MCP 是可调用的工具接口；Skill 可以补充工作习惯和设计方法�
 
 > 读取原搭当前项目与 schema，在“产品设计”目录中创建一个“交付准备”子目录，把“订单详情”页面移进去。保留页面内容、页面 ID 和跳转。先预检，再用读到的 expectedRevision 提交，完成后列出改动。
 
-**窗口：原搭主窗口。**页面树应显示新目录和页面归属，当前画布不会因为目录被创建而变成空白；可按 Ctrl+Z 撤销整批操作。保存工程会保留目录，HTML 仍只显示真实页面。
+**窗口：原搭主窗口。**页面树应显示新目录和页面归属，当前画布不会因为目录被创建而变成空白；可按 ⌘Z 或 Ctrl+Z 撤销整批操作。保存工程会保留目录，HTML 仍只显示真实页面。
 
-schemaRevision 12 中，`pageFolders` 保存目录，`pageTreeOrder` 保存混合顺序；命令为 `addPageFolder`、`updatePageFolder`、`reparentPageFolder`、`reorderPageTreeItem`、`removePageFolder`。真实页面改父级仍用 `reparentPage`。混排索引按移除源项后的全量数组计算，不是当前层级的序号。完整语义见[接口约定](开发接口约定.md)。
+schemaRevision 12 中，`pageFolders` 保存目录，`pageTreeOrder` 保存混合顺序；命令为 `addPageFolder`、`updatePageFolder`、`reparentPageFolder`、`reorderPageTreeItem`、`removePageFolder`。真实页面改父级仍用 `reparentPage`。混排索引按移除源项后的全量数组计算，不是当前层级的序号。完整语义见源码仓库的[接口约定](开发接口约定.md)。
 
 目录不能传给 `yuanda_select` 当作画布，也不能作为交互跳页目标。删除目录会递归删除全部后代；Agent 应先报告影响范围，不能把“删除文件夹”理解成只清除外层。当前含目录的 RP 导出会明确拒绝，包括空目录；不要擅自删掉目录换取导出成功。
 
-## 直接调整整个项目的参考线
+### 直接调整整个项目的参考线
 
 **窗口：原搭主窗口。**打开工程并保持运行。项目线在普通页面上显示为虚线；母版使用自己的参考线。
 
@@ -42,79 +133,11 @@ schemaRevision 13 增加 `globalGuides:{horizontal:number[],vertical:number[]}` 
 
 HTML 不绘制编辑参考线；非空 `globalGuides` 当前会明确拒绝 RP 导出。连接返回 schemaRevision 12 或更旧的窗口时，不要发送新增命令，也不要假称已支持。
 
-## 不懂代码时怎么使用
+## 可选的本地 CLI
 
-1. **原搭窗口**：打开新版 `原搭.exe`，打开你要修改的工程。保持窗口运行。
-2. **Codex 等 MCP 客户端窗口**：加载本项目或便携版提供的 MCP 配置。配置指定同一版原搭的连接文件；工具列表中应能发现 `yuanda_get_state` 等 12 个工具。工具未发现属于客户端连接问题，不需要往画布里粘贴命令。
-3. **Codex 聊天窗口**：直接说出你要改什么。例如：
+源码脚本 `scripts/yuanda-agent.mjs` 是单次请求工具，`scripts/yuanda-mcp.mjs` 是由客户端启动的 stdio 服务。两者默认使用仓库的 `.local/yuanda-agent/connection.json`，可用 `--connection` 明确指定路径。CLI 的 `state` 会输出完整工程及路径。只想检查配置时，先在源码目录运行 `node scripts/yuanda-agent.mjs schema`。请勿把含敏感内容的输出粘贴到公开问题中。
 
-> 用原搭 MCP 读取当前项目和编辑能力，将首页预约按钮改成深灰色，文字改为“申请体验”。先预检，再直接修改，最后在原搭选中这个按钮。保留其他内容。
-
-Agent 会调用工具直接写入原搭，画布会同步变化。你仍可在**原搭窗口按 Ctrl+Z**撤销整批修改。可以继续说“保存工程并导出 HTML”或“检查当前项目能否导出 RP”。若 RP 遇到暂不支持的内容，工具会解释原因，不能将内容静默删掉再假称完整导出。
-
-## MCP 配置与启动
-
-以下便携路径和 EXE 示例用于 Windows；Mac 的应用包与运行数据位置见 [Mac 开发与迁移指南](MAC_DEVELOPMENT.md)。路径统一以实际应用返回的 `getAgentInfo` 为准；Mac 真机联调仍需独立验证，不继承 Windows 结论。
-
-Codex 的项目级 MCP 配置写在受信任项目的 `.codex/config.toml`；本项目保持该范围，不修改用户级配置。依据：[OpenAI 官方 MCP 配置说明](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)。新配置是否已被当前会话发现，需要查看客户端实际工具列表；配置文件存在本身不等于已连接。
-
-源代码使用 `node scripts/yuanda-mcp.mjs --connection <连接文件绝对路径>`。完整便携版使用自身携带的 Electron/Node 运行 MCP，无需另装 Node.js：
-
-```json
-{
-  "command": "<新版便携版目录>/原搭.exe",
-  "args": [
-    "<新版便携版目录>/resources/app/scripts/yuanda-mcp.mjs",
-    "--connection", "<新版便携版目录>/data/connection.json"
-  ],
-  "env": { "ELECTRON_RUN_AS_NODE": "1" }
-}
-```
-
-这是各客户端配置的字段说明，不是要粘进聊天框的指令。若使用 Codex，可在受信任仓库的 `.codex/config.toml` 自行添加配置；公开源码不附带某台机器的客户端配置。其中命令、脚本、连接文件必须指向同一版本的实际绝对路径。MCP 进程不新开编辑器，不自动加载另一个工程。它只连接已打开的窗口。未打开原搭时仍可发现工具，读取项目会返回明确的“请先打开原搭”错误。
-
-应用的 `getAgentInfo` 返回本版本的 `mcp.command/args/env`，供接入配置使用。每次调用重新读取连接文件中的临时令牌，重启原搭后无需把新令牌粘给 Agent。配置和项目中不得写入令牌。
-
-| MCP 工具 | 用途与输入 |
-| --- | --- |
-| `yuanda_get_state` | `{}`，读取完整项目、版本、选区、保存状态和能力 |
-| `yuanda_get_schema` | `{}`，读取运行窗口的实际编辑契约 |
-| `yuanda_get_selection` | `{}`，只读取当前选区与版本 |
-| `yuanda_list_libraries` | `{}`，列出已登记库 |
-| `yuanda_get_library` | `{libraryId}`，读取一个已登记库 |
-| `yuanda_validate_commands` | `{expectedRevision,commands,label?}`，只检查，不修改 |
-| `yuanda_apply_commands` | `{expectedRevision,commands,label?}`，原子应用一批修改 |
-| `yuanda_undo` / `yuanda_redo` | `{expectedRevision}`，撤销或重做 |
-| `yuanda_select` | `{expectedRevision,pageId,nodeIds}`，同步桌面选区 |
-| `yuanda_save` | `{expectedRevision,name?}`，保存工程；名称不能是路径 |
-| `yuanda_export` | `{expectedRevision,format:"html"或"rp",name?}`，导出到 exports 新文件 |
-
-保存已有工程使用它的当前路径；未保存工程写入原搭 projects 目录。导出使用 exports 目录中的新文件，不覆盖已有同名文件。工具不接受任意文件路径。保存、导出、选区与预检先检查运行窗口声明的能力，连接旧版时会明确拒绝，不会虚报成功。
-
-## 旧 HTTP/CLI 方式仍可使用
-
-**窗口：原搭主窗口。**打开「Agent 工作台」，点击「复制 Agent 接入说明」查看连接位置。若继续使用旧 HTTP/CLI，按下方连接文件表选择同一版本的文件。
-
-**窗口：Codex 聊天窗口。**粘贴说明，再写你要改什么。例如：
-
-> 请读取原搭当前项目，把首页预约按钮改成深灰色，文字改为“申请体验”。先读取 state 和 schema，再提交带 expectedRevision 的命令。保留其他内容，完成后告诉我改了哪些元件。
-
-Agent 应读取实际页面和元件 ID，不要凭名称猜 ID。你可以在原搭按 `Ctrl + Z` 撤销。可从样式、母版或交互等小范围修改开始，确认结果后再做更大批次。人工正在输入时，无关的 Agent 修改不会清掉文字草稿；同一文字发生冲突会保留草稿，让人选择替换、另存为新文字或采用最新内容。
-
-## 连接文件和入口
-
-以下均为相对仓库根目录的路径；搬到另一台电脑后使用实际位置。
-
-| 启动方式 | 连接文件 | CLI 文件 |
-| --- | --- | --- |
-| 源码启动 | `.local/yuanda-agent/connection.json` | `scripts/yuanda-agent.mjs` |
-| preview.11 Windows 便携版 | `dist/原搭-0.2.0-preview.11/data/connection.json` | `dist/原搭-0.2.0-preview.11/resources/app/scripts/yuanda-agent.mjs` |
-
-原搭启动后创建连接文件，正常退出时清理。文件包含 `{version,url,token,pid}`。端口和临时令牌可能每次变化，因此每次连接都应重新读取。不要提交连接文件、恢复数据或令牌到 GitHub。
-
-打开原搭无需 Node.js；便携版 MCP 同样无需系统 Node.js。下面的旧 CLI 示例使用系统 Node.js，也可以由 Agent 直接发起本机 HTTP 请求。源码与便携版同时开着时，必须选对连接文件，避免改到另一个窗口的项目。
-
-## 用 PowerShell 读一次，再改一次
+### 用 PowerShell 读一次，再改一次
 
 先打开新版原搭，在 PowerShell 中进入仓库根目录。下面示例连接这个仓库内的新版便携版；源码启动时，将连接文件改为 `.local/yuanda-agent/connection.json`。
 
@@ -122,12 +145,12 @@ Agent 应读取实际页面和元件 ID，不要凭名称猜 ID。你可以在�
 
 ```powershell
 $yuandaCli = Join-Path (Get-Location) 'scripts/yuanda-agent.mjs'
-$yuandaConnection = Join-Path (Get-Location) 'dist/原搭-0.2.0-preview.11/data/connection.json'
+$yuandaConnection = Join-Path (Get-Location) 'dist/原搭-0.2.0-preview.13/data/connection.json'
 node $yuandaCli state --connection $yuandaConnection
 node $yuandaCli schema --connection $yuandaConnection
 ```
 
-应输出当前项目、版本号和接口说明。下面重新读取版本，在第一张页面添加一段文字；页面 ID 自动从项目获得。
+应输出当前项目、版本号和接口说明。下面重新读取版本，向 `pages` 数组中的第一张页面添加一段文字。页面 ID 自动从项目获得，页面树的首屏顺序可能与数组不同。
 
 ```powershell
 $yuandaCurrentText = node $yuandaCli state --connection $yuandaConnection
@@ -157,14 +180,14 @@ $yuandaJson = $yuandaBatch | ConvertTo-Json -Depth 20
 node $yuandaCli apply $yuandaBatchPath --connection $yuandaConnection
 ```
 
-**窗口：原搭主窗口。**切到第一张页面，应看到新文字。撤销或重做也可在刚才的 PowerShell 中执行：
+**窗口：原搭主窗口。**切到刚才添加文字的页面，应看到新文字。撤销或重做也可在刚才的 PowerShell 中执行：
 
 ```powershell
 node $yuandaCli undo --current --connection $yuandaConnection
 node $yuandaCli redo --current --connection $yuandaConnection
 ```
 
-`--current` 用于在撤销或重做前获取当前版本。正常编辑采用“读取 → 计算修改 → 使用读到的版本提交”，不要用 `apply --current` 掩盖基于旧内容计算的修改。CLI 支持 `state`、`schema`、`libraries`、`library <库ID>`、`apply <jsonfile>`、`undo`、`redo`；也可通过环境变量 `YUANDA_CONNECTION` 指定连接文件。
+`--current` 用于在撤销或重做前获取当前版本。若中间出现别人的修改，请先确认当前历史记录对应的内容。正常编辑采用“读取 → 计算修改 → 使用读到的版本提交”，不要用 `apply --current` 掩盖基于旧内容计算的修改。CLI 支持 `state`、`schema`、`libraries`、`library <库ID>`、`apply <jsonfile>`、`undo`、`redo`；也可通过环境变量 `YUANDA_CONNECTION` 指定连接文件。
 
 ## HTTP 接口和事务
 
@@ -184,12 +207,14 @@ node $yuandaCli redo --current --connection $yuandaConnection
 | `POST /v1/save` | `{expectedRevision,name?}`，保存当前工程 |
 | `POST /v1/export` | `{expectedRevision,format:"html"或"rp",name?}`，导出新文件 |
 
-POST 使用 `Content-Type: application/json`，版本号为必填整数。一批命令全部成功或全部回滚；真正改变文档才增加 revision。旧版本提交返回 HTTP 409 / `REVISION_CONFLICT`。收到冲突应重读项目、重新计算，再提交；不能只把旧请求的版本数字改新。
+POST 使用 `Content-Type: application/json`，请求体最多 36 MiB，`expectedRevision` 为必填整数。一批命令全部成功或全部回滚；真正改变文档才增加 revision。旧版本提交返回 HTTP 409 / `REVISION_CONFLICT`。收到冲突应重读项目、重新计算，再提交；不能只把旧请求的版本数字改新。
 
-**预检支持 MCP、HTTP 与桌面。**`yuanda_validate_commands`、`POST /v1/validate`、「Agent 工作台 → 检查指令」和桌面桥 `window.yuanda.validateCommands({commands,expectedRevision})` 都在文档副本上执行整批校验，不修改项目和历史。预检不锁住项目；正式提交仍校验版本。旧 CLI 尚没有新增的预检、保存和导出子命令，直接使用 MCP 工具即可。
+**预检支持 MCP、HTTP 与桌面。**`yuanda_validate_commands`、`POST /v1/validate`、「Agent 工作台 → 检查指令」和桌面桥 `window.yuanda.validateCommands({commands,expectedRevision})` 都在文档副本上执行整批校验，不修改项目和历史。预检不锁住项目；正式提交仍校验版本。旧 CLI 没有预检、保存和导出子命令，这几项请使用 MCP 或 HTTP。
 
 ## Agent 需要遵守的编辑规则
 
+- 明确编辑范围。只调整手机布局时，先读视图 ID 再用 `viewCommands` 指定 `viewId` 和 `scope:"current"`。`scope:"all"` 应用于全部视图。文字和交互由各布局共享。
+- 需要保留图片内容时可用 `setImageOptions`、`cropImage` 或 `fitImage`。图片数据在各视图之间共享，元件尺寸可按视图调整。复合样式对象整体替换，例如 `padding` 要提交完整四边。
 - 先读 `state` 和 `schema`。schemaRevision 是编辑接口契约版本，项目文件版本仍为 1，二者不同。
 - `addNode` 可只给必要字段；`updateNode.patch.style` 局部合并，`interactions` 整体替换。普通文字编辑会清除旧富文本，除非提供同步的新富文本结构。
 - 复杂复制使用 `duplicateNodes`；需要保留复制时内容则用 `pasteFragment`。它们会映射内部节点、组、状态、数据行和交互引用，不要手工复制 ID。
@@ -205,17 +230,40 @@ POST 使用 `Content-Type: application/json`，版本号为必填整数。一批
 - 输入框的 `inputType` 支持 text/password/number/email/date/tel/url/search。`readOnly` 与 `maxLength` 适用于 input/textarea；number/date 的 maxLength 必须为 null。只读阻止访客键盘输入，但交互仍能设置值。
 - 图片使用内嵌 PNG/JPEG/WebP/GIF，单张最多 4 MiB。创建或更新仍须经过完整模型校验，不能直接写未知字段。
 
+### 选择绑定和动作
+
+`schema.bindingFields` 列出可写的绑定键，仅有 `text`、`value`、`checked`、`visible` 和 `paste`。修改 `patch.bindings` 时保留其他键。禁用、选中或错误状态用 `setDisabled`、`setSelected`、`setError` 动作。读取属性的范围见 `schema.expressions.nodeProperties`。
+
+在列表行中编辑字段，请用 `input` 事件和 `updateRows` 按行 ID 回写。可用 `sumRows` 求整列合计，用 `anyRow` 检查全表。两者都覆盖被筛选或分页隐藏的行。需要从其他页面返回后继续编辑时，勾选「跨页保留数据行」或提交 `setRepeaterRetention {pageId,nodeId,enabled:true}`。该设置仅保留本轮演示的行数据，刷新或重新体验将重置。
+
+### 让访客批量粘贴单列
+
+在数据列表行模板中选中单行输入框，展开“数据绑定”，把输入值绑定到当前行的一列。勾选“允许单列批量粘贴”后，在“每格须满足”中为候选文本设置条件。普通逐字输入仍需通过“输入时”交互按本行编号回写。
+
+MCP 可以读取 `schema.structures.repeaterPaste`。用 `updateNode` 设置输入框的 `patch.bindings` 时保留已有的其他绑定。下例中 `draft` 是已存在的文字列。
+
+```json
+{
+  "value": { "op": "item", "column": "draft" },
+  "paste": { "op": "validDecimal", "args": [{ "op": "event", "name": "value" }, 4, 0] }
+}
+```
+
+- 每格用 `event.value` 读取待粘贴的单元格原文，用 `event.rowId` 读取目标行编号。当前数据行表达式读取粘贴前的值。设置 `paste: true` 表示只做结构和输入长度检查。移除这个键可恢复普通粘贴。
+- 含换行或制表符的粘贴按本页显示顺序从当前行向下填充。接受一个结尾换行，不允许多列、空行、不可编辑目标或跨页。任一条件未返回布尔值 true 就拒绝整批，不触发写入通知。
+- 全部通过后先更新所有目标行，再为每个目标触发一次已配置的 `input` 交互。可在此处设置草稿标记。原有交互仍然生效，按行回写请将 `row.id` 与 `event.rowId` 比较。只粘贴一段不含换行和制表符的文本时沿用普通输入行为。
+
 详细结构和命令签名见源码包中的 `docs/开发接口约定.md`。实际可用范围以当前运行应用返回的 schema 和校验结果为准；连接旧版窗口不会自动获得新版能力。
 
 ## 界面内的工作台
 
 可以粘贴命令数组，或 `{"commands":[...]}`，点击「检查指令」后再「应用修改」。工作台记住检查时的 revision；检查后项目有变化会要求重新检查。令牌不需要粘进这个文本框。应用后的整批修改可以一次撤销。
 
-本地 Agent 编辑的是原搭当前工程。基础 `.rp` 导出已有用户样本验收，但不等于支持任意 Axure 文件的导入或全部元件、交互的无损互转。原搭 `.yuanda` 工程仍保留完整编辑数据；分享可选择 `.rp` 或 HTML。具体 RP 支持范围以当前导出校验和交付记录为准。
+基础 `.rp` 样本曾做过人工打开、编辑和重开验证。当前只支持有限导出，没有通用 RP 导入或完整往返。
 
 ## 开发与打包检查
 
 - 桥接入口：`scripts/yuanda-mcp.mjs`；协议和固定 HTTP 路由：`app/agent-mcp.mjs`；HTTP 服务：`app/agent-server.mjs`。
-- 根目录 `package.json` / `package-lock.json` 固定官方 `@modelcontextprotocol/server` / `core` 2.3.1 和 `zod` 4.4.3，源码使用 `node scripts/setup.mjs` 安装。便携版已由构建脚本携带这三个完整依赖包及许可到 `resources/app/node_modules`，不需要本机研究工具。
+- 根目录 `package.json` / `package-lock.json` 固定官方 `@modelcontextprotocol/server` / `core` 2.3.1 和 `zod` 4.4.3，源码使用 `node scripts/setup.mjs` 安装。构建脚本将三项依赖及其许可复制到开发包的应用资源目录，Mac 位于 `Contents/Resources/app/node_modules`，Windows 位于 `resources/app/node_modules`。
 - `node --test tests/agent-mcp.test.mjs` 验证真实 stdio 握手、工具发现、HTTP 读写、原子回滚、撤销重做、错误令牌拒绝、连接文件校验，以及预检、选区、工程保存和 HTML 输出。测试目录只在 `.local/agent-mcp-tests`，结束后清理。
 - 沙箱可能拒绝本机 TCP；`EACCES 127.0.0.1` 是运行环境限制，须在允许本机回环连接的环境测试，不能据此声称应用接口已损坏。测试通过也不等于某个客户端会话已发现工具，须单独确认客户端连接状态。

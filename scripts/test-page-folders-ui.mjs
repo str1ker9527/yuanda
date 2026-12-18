@@ -1,3 +1,4 @@
+import { typeSelectOption } from './offscreen-select.mjs';
 /** Real pointer/keyboard page-tree regression in a new, isolated Electron profile.
  * Production renderer/preload, DocumentEngine, Agent HTTP and HTML exporter are used.
  * Native file pickers are replaced only with fixed paths inside this test run.
@@ -49,6 +50,7 @@ if (!process.versions.electron) {
   const { app, BrowserWindow, ipcMain } = await import('electron');
   const directory = process.argv[process.argv.indexOf('--output') + 1];
   assert(directory && path.resolve(directory).startsWith(path.resolve(output) + path.sep), 'An isolated test output directory is required');
+  if (process.platform === 'darwin') app.setActivationPolicy('prohibited');
   app.commandLine.appendSwitch('force-device-scale-factor', '1');
   app.setPath('userData', path.join(directory, 'profile'));
   app.setPath('sessionData', path.join(directory, 'session'));
@@ -81,7 +83,9 @@ if (!process.versions.electron) {
     await delay(85);
   }
   async function type(selector, value) {
-    await click(selector); await key('A', [process.platform === 'darwin' ? 'meta' : 'control']);
+    await click(selector);
+    if (process.platform === 'darwin') { editor.webContents.selectAll(); await delay(60); }
+    else await key('A', ['control']);
     await editor.webContents.insertText(value); await delay(40);
     assert.equal(await js(`document.querySelector(${JSON.stringify(selector)}).value`), value);
   }
@@ -89,9 +93,20 @@ if (!process.versions.electron) {
     const values = await js(`[...document.querySelector(${JSON.stringify(selector)}).options].map(option=>option.value)`);
     const index = values.indexOf(value); assert(index >= 0, `Selectable value missing: ${value}`);
     const trace = async action => inputDiagnostics.push({ selector, requestedValue: value, action, ...await js(`({value:document.querySelector(${JSON.stringify(selector)})?.value,activeId:document.activeElement?.id,activeTag:document.activeElement?.tagName,revision:YuandaEditor.getState().revision})`) });
-    await click(selector); await trace('click'); await key('Home'); await trace('Home');
-    for (let step = 0; step < index; step++) { await key('Down'); await trace('Down'); }
-    await key('Enter'); await trace('Enter'); await key('Tab');
+    if (process.platform === 'darwin') {
+      // Parent options may share a prefix. Each change commits immediately,
+      // so continue the keyboard search from that selection when necessary.
+      for (let step = 0; step < values.length; step++) {
+        await typeSelectOption(editor.webContents, selector, value);
+        await trace('typeahead');
+        if (inputDiagnostics.at(-1).value === value) break;
+      }
+    } else {
+      await click(selector); await trace('click'); await key('Home'); await trace('Home');
+      for (let step = 0; step < index; step++) { await key('Down'); await trace('Down'); }
+      await key('Enter'); await trace('Enter');
+    }
+    await key('Tab');
     await wait(() => js(`document.querySelector(${JSON.stringify(selector)}).value===${JSON.stringify(value)}`), 'selected parent displayed');
   }
   async function drag(selector, destination, during = null) {
@@ -418,7 +433,8 @@ if (!process.versions.electron) {
       assert.equal(await js('document.querySelector("#pages").value', preview), detailPage);
       assert.equal(await js('document.querySelector("#current-page").textContent', preview), '订单详情');
       assert.equal(await js('document.querySelectorAll("#stage .node").length', preview), page(detailPage).nodes.length);
-      await click('#pages', { win: preview }); await key('End', [], preview); await key('Enter', [], preview);
+      if (process.platform === 'darwin') await typeSelectOption(preview.webContents, '#pages', options.at(-1).id);
+      else { await click('#pages', { win: preview }); await key('End', [], preview); await key('Enter', [], preview); }
       assert.equal(await js('document.querySelector("#pages").value', preview), options.at(-1).id);
       assert.equal(await js('document.querySelector("#current-page").textContent', preview), options.at(-1).name);
       assert.equal(await js('document.querySelector("#runtime-status").hidden', preview), true);

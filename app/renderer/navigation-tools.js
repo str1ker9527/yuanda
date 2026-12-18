@@ -1,4 +1,5 @@
 import { navigationTreeItems, pageTreeMoveCommands, pageTreeDescendants, reorderKeys, boxOf, measurementLines } from './navigation-model.mjs';
+import {fidelityColor,fidelityStyle} from '../core/style-renderer.mjs';
 import {createPreviewNode,previewVisibleNodes} from './preview-node-renderer.mjs';
 
 /** Editor-only navigation and appearance. Document mutations use the shared command engine. */
@@ -327,6 +328,9 @@ const svgNS = 'http://www.w3.org/2000/svg';
 function svgElement(name, attrs = {}) { const result = document.createElementNS(svgNS, name); for (const [key, value] of Object.entries(attrs)) result.setAttribute(key, String(value)); return result; }
 function thumbnail(item) {
   if(E.getViewModel())item=E.getViewModel().resolveContainerView(project(),item.id,null);
+  const level = project().fidelity;
+  if (level) item = { ...item, background: fidelityColor(item.background,level),
+    nodes: item.nodes.map(node => ({ ...node, style: fidelityStyle(node.style,level) })) };
   const width = item.width || 1200, height = item.height || 800;
   const svg = svgElement('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `${item.name}缩略图`, preserveAspectRatio: 'xMidYMid meet' });
   svg.append(svgElement('rect', { width, height, fill: item.background || '#fff' }));
@@ -365,7 +369,13 @@ function applyPreferences() {
   document.documentElement.dataset.editorTheme = preferences.theme === 'dark' ? 'dark' : 'light';
   $('.toolbar').classList.toggle('hide-tool-labels', !preferences.labels);
   const order = [...new Set([...(Array.isArray(preferences.toolbar) ? preferences.toolbar : []), ...defaultOrder])].filter(key => defaultOrder.includes(key));
-  for (const key of order) { const entry = toolbarEntries.find(item => item.key === key); entry.item.hidden = (preferences.hidden || []).includes(key); entry.parent.append(entry.item); }
+  for (const key of order) {
+    const entry = toolbarEntries.find(item => item.key === key);
+    entry.item.hidden = (preferences.hidden || []).includes(key);
+    // The desktop shell relocates history buttons and removes their original group.
+    const parent = entry.parent.isConnected ? entry.parent : entry.item.parentElement;
+    parent.append(entry.item);
+  }
   if ($('#workspace-settings')) $('.toolbar-right').append($('#workspace-settings'));
   preferences.toolbar = order; document.dispatchEvent(new CustomEvent('yuanda:layoutchange'));
 }

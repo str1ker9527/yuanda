@@ -1,5 +1,6 @@
 import { styleValueEqual } from './style-model.mjs';
 /** 可序列化的交互、容器、数据与自适应模型；表达式从不使用 eval 或 Function。 */
+import { parseDecimal, decimalTotal } from './decimal-model.mjs';
 import { prepareRepeaterImport } from './repeater-import.mjs';
 import { remapVectorReferences } from './vector-model.mjs';
 import { isHierarchyLocked } from './hierarchy-model.mjs';
@@ -7,6 +8,7 @@ import { resolveInstancePosition } from './component-view-model.mjs';
 import { resolveViewChain, getCanvasViews, getCanvasViewOverrides, resolveCanvasView } from './view-model.mjs';
 export { resolveAdaptivePage } from './view-model.mjs';
 export const INTERACTION_EVENTS = ['click', 'dblclick', 'contextmenu', 'mousemove', 'mouseenter', 'mouseleave', 'mousedown', 'mouseup', 'change', 'input', 'focus', 'blur', 'keydown', 'keyup', 'load', 'stateChange', 'dragStart', 'drag', 'dragEnd', 'scroll', 'adaptiveViewChange', 'windowResize', 'windowScroll', 'variableChange'];
+export const INTERACTION_BINDING_KEYS = Object.freeze(['text', 'value', 'checked', 'visible', 'paste']);
 export const INTERACTION_NODE_KEYS = ['disabled', 'selected', 'error', 'stateStyles', 'bindings', 'panel', 'repeater', 'placed', 'eventSettings'];
 export const INTERACTION_PAGE_KEYS = ['annotation', 'views', 'interactions', 'viewSetId', 'viewOverrides', 'eventSettings'];
 export const INTERACTION_PROJECT_KEYS = ['variables', 'viewSets'];
@@ -62,7 +64,11 @@ export function normalizeInteractionProject(input) {
       defaults(node, interactionNodeDefaults(node?.type));
       normalizeEventSettings(node);
       if (plain(node?.panel)) defaults(node.panel, panelOptions());
-      if (plain(node?.repeater)) defaults(node.repeater, { pagination: { pageSize: null, initialPage: 1 }, markedRowIds: [] });
+      if (plain(node?.repeater)) {
+        defaults(node.repeater, { pagination: { pageSize: null, initialPage: 1 }, markedRowIds: [] });
+        // Older builds reject unknown keys even when the feature is off.
+        if (node.repeater.retainRowsOnNavigate === false) delete node.repeater.retainRowsOnNavigate;
+      }
       if (plain(node) && own(node, 'interactions')) node.interactions = normalizeInteractions(node.interactions);
     }
   }
@@ -78,6 +84,17 @@ export function evaluateExpression(expression, context = {}) {
     if (value.op === 'var') return Object.hasOwn(context.variables || {}, value.name) ? context.variables[value.name] : null;
     if (value.op === 'item') return Object.hasOwn(context.item || {}, value.column) ? context.item[value.column] : null;
     if (value.op === 'row') return Object.hasOwn(context.row || {}, value.property) ? context.row[value.property] : null;
+    if (value.op === 'sumRows' || value.op === 'anyRow') {
+      const list = context.nodes instanceof Map ? context.nodes.get(value.repeaterId) : context.nodes?.[value.repeaterId];
+      if (!list?.repeater) return null;
+      if (value.op === 'anyRow') {
+        const marked = new Set(list.repeater.markedRowIds || []);
+        return list.repeater.rows.some(row => Boolean(evaluateExpression(value.where, {
+          ...context, item: row.values, row: { id: row.id, marked: marked.has(row.id) }
+        })));
+      }
+      return decimalTotal(list.repeater.rows.map(row => row.values[value.column]));
+    }
     if (value.op === 'repeater') { const stats = context.getRepeater?.(value.repeaterId) ?? context.repeaters?.[value.repeaterId]; return stats && Object.hasOwn(stats, value.property) ? stats[value.property] : null; }
     if (value.op === 'event') return Object.hasOwn(context.event || {}, value.name) ? context.event[value.name] : null;
     if (value.op === 'node') {
@@ -86,6 +103,7 @@ export function evaluateExpression(expression, context = {}) {
     }
     const args = (value.args || []).map(argument => evaluate(argument, depth + 1));
     switch (value.op) {
+      case 'decimalSubtract': return decimalTotal(args, true);
       case 'eq': return args[0] === args[1]; case 'neq': return args[0] !== args[1];
       case 'gt': return args[0] > args[1]; case 'gte': return args[0] >= args[1]; case 'lt': return args[0] < args[1]; case 'lte': return args[0] <= args[1];
       case 'and': return args.every(Boolean); case 'or': return args.some(Boolean); case 'not': return !args[0];
@@ -93,6 +111,26 @@ export function evaluateExpression(expression, context = {}) {
       case 'mul': return finite(finite(args[0]) * finite(args[1])); case 'div': return finite(args[1]) === 0 ? 0 : finite(finite(args[0]) / finite(args[1]));
       case 'concat': return args.map(item => item == null ? '' : String(item)).join('');
       case 'contains': return String(args[0] ?? '').includes(String(args[1] ?? ''));
+      case 'isBlank': return args[0] == null || (typeof args[0] === 'string' && !args[0].trim());
+      case 'outsidePercent': {
+        const [input, base, percent] = args.map(parseDecimal);
+        if (!input || !base || !percent || percent.units < 0n) return null;
+        // Cross multiplication keeps equality exact, including when the base is zero.
+        const abs = n => n < 0n ? -n : n;
+        const factor = 10n ** BigInt(input.scale);
+        const delta = input.units * 10n ** BigInt(base.scale) - base.units * factor;
+        return abs(delta) * 100n * 10n ** BigInt(percent.scale) > abs(base.units) * factor * percent.units;
+      }
+      case 'validDecimal': {
+        const [input, places, minimum] = args;
+        if (!Number.isInteger(places) || places < 0 || !Number.isFinite(minimum)) return false;
+        if (typeof input !== 'string' && typeof input !== 'number') return false;
+        const text = String(input).trim();
+        if (!/^-?\d+(?:\.\d+)?$/.test(text)) return false;
+        const [whole, fraction = ''] = text.split('.');
+        return fraction.length <= places && Number.isSafeInteger(Number(whole + fraction))
+          && Number(text) >= minimum;
+      }
       case 'length': return Array.isArray(args[0]) || typeof args[0] === 'string' ? args[0].length : 0;
       default: throw new Error(`不支持的表达式：${String(value.op)}`);
     }
@@ -138,7 +176,8 @@ export function remapNodeReferences(input, mapping) {
   function expression(value) {
     if (!plain(value)) return value;
     if (value.op === 'node') return { ...value, nodeId: remap(value.nodeId) };
-    if (value.op === 'repeater') return { ...value, repeaterId: remap(value.repeaterId) };
+    if (value.op === 'anyRow') return { ...value, repeaterId: remap(value.repeaterId), where: expression(value.where) };
+    if (value.op === 'repeater' || value.op === 'sumRows') return { ...value, repeaterId: remap(value.repeaterId) };
     if (Array.isArray(value.args)) return { ...value, args: value.args.map(expression) };
     return value;
   }
@@ -165,11 +204,27 @@ function validateExpression(value, context, h, depth = 0, budget = { count: 0 })
   if (value.op === 'node') { h.keys(value, ['op', 'nodeId', 'property'], '元件表达式'); if (!context.nodes.has(value.nodeId)) h.fail(`表达式元件不存在：${value.nodeId}`); if (!['text', 'value', 'checked', 'visible', 'disabled', 'selected', 'error', 'x', 'y', 'width', 'height'].includes(value.property)) h.fail('不支持的元件表达式属性'); return; }
   if (value.op === 'event') { h.keys(value, ['op', 'name'], '事件表达式'); if (!INTERACTION_EVENT_PROPERTIES.includes(value.name)) h.fail('不支持的事件表达式属性'); return; }
   if (value.op === 'row') { h.keys(value, ['op', 'property'], '行信息表达式'); if (!['id', 'marked'].includes(value.property) || !context.columns) h.fail('行信息只能用于数据行模板或行条件'); return; }
+  if (value.op === 'anyRow') {
+    h.keys(value, ['op', 'repeaterId', 'where'], '检查整列');
+    if (context.filtering) h.fail('逐行条件不能读取列表统计');
+    const list = context.nodes.get(value.repeaterId)?.repeater;
+    if (!list) h.fail('请选择数据列表');
+    const columns = new Set(list.columns.map(c=>c.key));
+    validateExpression(value.where, { ...context, columns, filtering: true }, h, depth + 1, budget);
+    return;
+  }
+  if (value.op === 'sumRows') {
+    h.keys(value, ['op', 'repeaterId', 'column'], '整列求和');
+    const list = context.nodes.get(value.repeaterId)?.repeater;
+    if (!list?.columns.some(c => c.key === value.column && c.type !== 'boolean')) h.fail('请选择列表中的数字或文字列');
+    if (context.filtering) h.fail('筛选条件不能读取列表统计');
+    return;
+  }
   if (value.op === 'repeater') { h.keys(value, ['op', 'repeaterId', 'property'], '列表统计表达式'); if (context.filtering) h.fail('筛选条件不能读取列表统计'); if (!context.nodes.get(value.repeaterId)?.repeater) h.fail('统计目标不是数据列表'); if (!['currentPage', 'pageCount', 'pageSize', 'totalCount', 'filteredCount', 'markedCount'].includes(value.property)) h.fail('不支持的列表统计属性'); return; }
   if (value.op === 'item') { h.keys(value, ['op', 'column'], '数据行表达式'); h.string(value.column, '数据列键', 100, 1); if (context.columns && !context.columns.has(value.column)) h.fail(`数据列不存在：${value.column}`); return; }
   h.keys(value, ['op', 'args'], '运算表达式'); h.array(value.args, '运算参数', 100);
-  const unary = ['not', 'length'], binary = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'add', 'sub', 'mul', 'div', 'contains'], multiple = ['and', 'or', 'concat'];
-  if (unary.includes(value.op) ? value.args.length !== 1 : binary.includes(value.op) ? value.args.length !== 2 : multiple.includes(value.op) ? value.args.length < 1 : true) h.fail('表达式操作或参数数量无效');
+  const unary = ['not', 'length', 'isBlank'], binary = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'add', 'sub', 'mul', 'div', 'contains', 'decimalSubtract'], ternary = ['validDecimal', 'outsidePercent'], multiple = ['and', 'or', 'concat'];
+  if (unary.includes(value.op) ? value.args.length !== 1 : binary.includes(value.op) ? value.args.length !== 2 : ternary.includes(value.op) ? value.args.length !== 3 : multiple.includes(value.op) ? value.args.length < 1 : true) h.fail('表达式操作或参数数量无效');
   for (const argument of value.args) validateExpression(argument, context, h, depth + 1, budget);
 }
 function validateColumns(columns, h) {
@@ -225,7 +280,7 @@ export function validateInteractionProject(project, h) {
     const nodes = new Map(container.nodes.map(node => [node.id, node])); const owners = new Map(); const contexts = new Map();
     for (const node of container.nodes) {
       validateEventSettings(node, h);
-      h.bool(node.placed,'放置状态');h.bool(node.disabled, '禁用状态'); h.bool(node.selected, '选中状态'); h.bool(node.error, '错误状态'); h.keys(node.bindings, ['text', 'value', 'checked', 'visible'], '数据绑定', false);
+      h.bool(node.placed,'放置状态');h.bool(node.disabled, '禁用状态'); h.bool(node.selected, '选中状态'); h.bool(node.error, '错误状态'); h.keys(node.bindings, INTERACTION_BINDING_KEYS, '数据绑定', false);
       h.keys(node.stateStyles, ['hover', 'pressed', 'selected', 'disabled', 'error', 'focus', 'hint'], '交互状态样式', false);
       for (const style of Object.values(node.stateStyles)) { h.keys(style, h.STYLE_KEYS, '状态样式', false); h.validateStyle({ ...node.style, ...style }); }
       if (node.type !== 'dynamicPanel' && node.panel !== null) h.fail('只有动态面板可拥有面板状态');
@@ -243,8 +298,10 @@ export function validateInteractionProject(project, h) {
       }
       if (node.type === 'repeater') {
         const repeater = node.repeater;
-        h.keys(repeater, ['columns', 'rows', 'templateIds', 'itemWidth', 'itemHeight', 'layout', 'gap', 'columnsCount', 'filter', 'sort', 'pagination', 'markedRowIds'], '中继器'); validateColumns(repeater.columns, h);
+        const retention = plain(repeater) && own(repeater, 'retainRowsOnNavigate');
+        h.keys(repeater, ['columns', 'rows', 'templateIds', 'itemWidth', 'itemHeight', 'layout', 'gap', 'columnsCount', 'filter', 'sort', 'pagination', 'markedRowIds', ...(retention ? ['retainRowsOnNavigate'] : [])], '中继器'); validateColumns(repeater.columns, h);
         h.array(repeater.rows, '中继器数据行', 10000); for (const row of repeater.rows) { h.keys(row, ['id', 'values'], '中继器数据行'); h.unique(row.id, '数据行 ID'); validateRowValues(row.values, repeater.columns, h); }
+        if (retention) h.bool(repeater.retainRowsOnNavigate, '跨页保留数据行');
         h.keys(repeater.pagination, ['pageSize', 'initialPage'], '分页设置');
         for (const key of ['pageSize', 'initialPage']) if (key !== 'pageSize' || repeater.pagination[key] !== null) { h.number(repeater.pagination[key], '分页数量', 1, 10000); if (!Number.isInteger(repeater.pagination[key])) h.fail('分页数量必须是整数'); }
         h.array(repeater.markedRowIds, '标记行 ID', 10000); const marked = new Set();
@@ -263,6 +320,9 @@ export function validateInteractionProject(project, h) {
       let ancestor = node.id, columns;
       while (ancestor) { if (contexts.has(ancestor)) { columns = contexts.get(ancestor); break; } ancestor = owners.get(ancestor); }
       const context = { nodes, variables, columns, panel:!!node.panel, adaptiveViews:project.pages.includes(container)?new Set(getCanvasViews(project,container).map(view=>view.id)):null }; for (const value of Object.values(node.bindings)) validateExpression(value, context, h);
+      if (own(node.bindings, 'paste') && (node.type !== 'input' || !columns || node.bindings.value?.op !== 'item')) {
+        h.fail('批量粘贴仅支持已绑定当前行数据列的单行输入框');
+      }
       validateInteractionList(node.interactions, context, pageIds, h);
     }
     if (project.pages.includes(container)) { validateEventSettings(container, h); validateInteractionList(container.interactions, { nodes, variables, page:true, adaptiveViews:new Set(getCanvasViews(project,container).map(view=>view.id)) }, pageIds, h); }
@@ -323,7 +383,7 @@ function validateAction(action, context, pageIds, h) {
 }
 
 function walkExpressions(project, visit) {
-  const walk = value => { if (!plain(value)) return value; if (Array.isArray(value.args)) value.args = value.args.map(walk); return visit(value); };
+  const walk = value => { if (!plain(value)) return value; if (Array.isArray(value.args)) value.args = value.args.map(walk); if (value.op === 'anyRow') value.where = walk(value.where); return visit(value); };
   for (const node of [...allNodes(project), ...project.pages]) {
     for (const item of node.interactions) {
       item.condition = walk(item.condition);
@@ -333,7 +393,7 @@ function walkExpressions(project, visit) {
   }
 }
 export function cleanInteractionReferences(project, { nodeIds = new Set(), pageIds = new Set(), stateIds = new Set(), variableNames = new Set() } = {}) {
-  const invalidExpression = value => plain(value) && ((value.op === 'node' && nodeIds.has(value.nodeId)) || (value.op === 'repeater' && nodeIds.has(value.repeaterId)) || (value.op === 'var' && variableNames.has(value.name)) || value.args?.some(invalidExpression));
+  const invalidExpression = value => plain(value) && ((value.op === 'node' && nodeIds.has(value.nodeId)) || (['repeater','sumRows','anyRow'].includes(value.op) && nodeIds.has(value.repeaterId)) || (value.op === 'anyRow' && invalidExpression(value.where)) || (value.op === 'var' && variableNames.has(value.name)) || value.args?.some(invalidExpression));
   for (const node of [...allNodes(project), ...project.pages]) {
     const brokenBranches = new Map();
     node.interactions = node.interactions.flatMap(item => {
@@ -434,6 +494,14 @@ export function applyInteractionCommand(project, command, h) {
     case 'setInitialPanelState': { ck(['pageId', 'panelId', 'stateId']); const { panel } = panelTarget(); stateFor(panel, command.stateId); panel.initialStateId = command.stateId; return true; }
     case 'moveContainer': { ck(['pageId', 'nodeId', 'dx', 'dy']); const { page, node } = targetNode(); if (!node.panel && !node.repeater) h.fail('目标不是容器元件', 'COMMAND_ERROR'); h.number(command.dx, '移动 X', -100000, 100000); h.number(command.dy, '移动 Y', -100000, 100000); h.translateNodes(page, [node.id], command.dx, command.dy); return true; }
     case 'setRepeaterData': { ck(['pageId', 'nodeId', 'columns', 'rows']); const { repeater } = repeaterTarget(); h.array(command.rows, '数据行', 10000); repeater.columns = clone(command.columns); repeater.rows = command.rows.map(row => ({ id: h.uuid(), ...clone(row) })); repeater.markedRowIds = (repeater.markedRowIds || []).filter(id => repeater.rows.some(row => row.id === id)); return true; }
+    case 'setRepeaterRetention': {
+      ck(['pageId', 'nodeId', 'enabled']);
+      h.bool(command.enabled, '跨页保留数据行');
+      const { repeater } = repeaterTarget();
+      if (command.enabled) repeater.retainRowsOnNavigate = true;
+      else delete repeater.retainRowsOnNavigate;
+      return true;
+    }
     case 'setRepeaterPagination': { ck(['pageId', 'nodeId', 'pagination']); repeaterTarget().repeater.pagination = clone(command.pagination); return true; }
     case 'setRepeaterMarks': { ck(['pageId', 'nodeId', 'rowIds']); repeaterTarget().repeater.markedRowIds = clone(command.rowIds); return true; }
     case 'importRepeaterData': {

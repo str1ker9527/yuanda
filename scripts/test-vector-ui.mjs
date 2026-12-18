@@ -8,6 +8,7 @@ import { writeFile } from 'node:fs/promises';
 import { createBlankProject, DocumentEngine, makeNode } from '../app/core/document.mjs';
 import {makeRichText} from '../app/core/vector-model.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),runtime=path.join(root,'.local','vector-ui');
+if(process.platform==='darwin')app.setActivationPolicy('prohibited');
 mkdirSync(runtime,{recursive:true});for(const [name,folder]of [['userData','profile'],['sessionData','browser'],['logs','logs']])app.setPath(name,path.join(runtime,folder));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const checks=[],errors=[],inputs=[];let win;
@@ -19,12 +20,25 @@ async function run(){
   const emit=()=>{const result=state();win?.webContents.send('yuanda:state',result);return result;};
   const api={getState:state,getAgentInfo:()=>({enabled:false}),setSelection:value=>{selection=value;},command:body=>{engine.apply(body.commands,{expectedRevision:body.expectedRevision,label:body.label});return emit();},undo:()=>{engine.undo();return emit();},redo:()=>{engine.redo();return emit();}};
   for(const [name,fn]of Object.entries(api))ipcMain.handle(`yuanda:${name}`,async(_,...args)=>{try{return{ok:true,value:await fn(...args)}}catch(error){return{ok:false,error:{message:error.message,code:error.code}}}});
-  await app.whenReady();win=new BrowserWindow({width:1500,height:1000,show:false,webPreferences:{preload:path.join(root,'app/preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
+  await app.whenReady();win=new BrowserWindow({width:1500,height:1000,show:false,webPreferences:{offscreen:process.platform==='darwin',preload:path.join(root,'app/preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
   const send=win.webContents.sendInputEvent.bind(win.webContents);win.webContents.sendInputEvent=event=>{inputs.push({...event,at:Date.now()});send(event);};
   win.webContents.on('console-message',(_event,level,message)=>{if(level>=3)errors.push(message)});
   const js=code=>win.webContents.executeJavaScript(code);
   const wait=async(fn,label)=>{for(let i=0;i<120;i++){if(await fn())return;await delay(25);}throw new Error(`超时 ${label}`)};
   const key=async(keyCode,modifiers=[])=>{win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});if(keyCode==='Enter'&&!modifiers.includes('control'))win.webContents.sendInputEvent({type:'char',keyCode:'\r',modifiers});win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});await delay(50)};
+  const selectAll=async()=>{
+    if(process.platform!=='darwin')return key('A',['control']);
+    // Rich text remembers the range on keyup. Invoke the native edit command
+    // between the key events since hidden Mac windows have no active menu.
+    const accelerator={keyCode:'A',modifiers:['meta']};
+    win.webContents.sendInputEvent({type:'keyDown',...accelerator});
+    win.webContents.selectAll();await delay(60);
+    win.webContents.sendInputEvent({type:'keyUp',...accelerator});await delay(50);
+  };
+  const moveToStart=async()=>{
+    if(process.platform!=='darwin')return key('Home',['control']);
+    await selectAll();await key('Left');
+  };
   const clickAt=async(x,y,modifiers=[])=>{win.webContents.sendInputEvent({type:'mouseMove',x:Math.round(x),y:Math.round(y)});win.webContents.sendInputEvent({type:'mouseDown',x:Math.round(x),y:Math.round(y),button:'left',clickCount:1,modifiers});win.webContents.sendInputEvent({type:'mouseUp',x:Math.round(x),y:Math.round(y),button:'left',clickCount:1,modifiers});await delay(70)};
   const selectorPoint=async selector=>js(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});if(!n)throw new Error('missing element');n.scrollIntoView({block:'nearest'});const r=n.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2}})()`);
   const click=async(selector,modifiers=[])=>{const p=await selectorPoint(selector);await clickAt(p.x,p.y,modifiers)};
@@ -60,30 +74,30 @@ async function run(){
   });
   await check('rich-text-visual-editor-saves-plain-text-and-format',async()=>{
     await click('.design-node[data-node-id="from"]');await wait(()=>js(`!![...document.querySelectorAll('#vector-properties button')].find(n=>n.textContent==='编辑富文本…')`),'rich properties');await js(`(()=>{const b=[...document.querySelectorAll('#vector-properties button')].find(n=>n.textContent==='编辑富文本…');b.id='test-rich'})()`);await click('#test-rich');
-    await click('.vector-rich-editor');await key('A',['control']);await win.webContents.insertText('富文本测试');
-    await key('A',['control']);await js(`(()=>{const b=[...document.querySelectorAll('.vector-rich-toolbar button')].find(n=>n.textContent==='粗体');b.id='test-bold'})()`);await click('#test-bold');
+    await click('.vector-rich-editor');await selectAll();await win.webContents.insertText('富文本测试');
+    await selectAll();await js(`(()=>{const b=[...document.querySelectorAll('.vector-rich-toolbar button')].find(n=>n.textContent==='粗体');b.id='test-bold'})()`);await click('#test-bold');
     await js(`(()=>{const b=[...document.querySelectorAll('#workspace-dialog button')].find(n=>n.textContent==='保存文字');b.id='test-rich-save'})()`);await click('#test-rich-save');
     await wait(()=>engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from').richText!==null,'rich content');
     const n=engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from');assert.equal(n.text,'富文本测试');assert.ok(n.richText.paragraphs.some(p=>p.runs.some(r=>r.bold)));
     assert.equal(await js(`document.querySelector('.design-node[data-node-id="from"]').textContent`),'富文本测试');
   });
   await check('rich-partial-strike-super-and-clear-preserve-neighbours',async()=>{
-    setFrom({text:'ABCD',richText:makeRichText('ABCD')});await delay(100);await openRich();await click('.vector-rich-editor');await key('Home',['control']);await key('Right',['shift']);await key('Right',['shift']);
+    setFrom({text:'ABCD',richText:makeRichText('ABCD')});await delay(100);await openRich();await click('.vector-rich-editor');await moveToStart();await key('Right',['shift']);await key('Right',['shift']);
     assert.equal(await js('getSelection().toString()'),'AB');await button('删除线','.vector-rich-toolbar');await button('上标','.vector-rich-toolbar');await button('保存文字');
     let runs=engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from').richText.paragraphs[0].runs;
     assert.equal(runs.map(r=>r.text).join(''),'ABCD');assert.equal(runs[0].text,'AB');assert.equal(runs[0].strike,true);assert.equal(runs[0].baseline,'super');assert.equal(runs.at(-1).strike,false);assert.equal(runs.at(-1).baseline,'normal');
-    await openRich();await click('.vector-rich-editor');await key('Home',['control']);await key('Right',['shift']);await key('Right',['shift']);await button('清除格式','.vector-rich-toolbar');await button('保存文字');
+    await openRich();await click('.vector-rich-editor');await moveToStart();await key('Right',['shift']);await key('Right',['shift']);await button('清除格式','.vector-rich-toolbar');await button('保存文字');
     runs=engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from').richText.paragraphs[0].runs;assert.ok(runs.every(r=>!r.strike&&!r.bold&&!r.italic&&!r.underline&&r.baseline==='normal'));assert.equal(runs.map(r=>r.text).join(''),'ABCD');
   });
   await check('rich-alpha-and-leading-soft-break-survive-save',async()=>{
-    const rich=makeRichText('A');rich.paragraphs[0].runs[0].color='#ff000040';setFrom({text:'A',richText:rich});await delay(100);await openRich();await click('.vector-rich-editor');await key('Home',['control']);await key('Enter',['shift']);inputs.push({diagnostic:'soft-break-dom',html:await js(`document.querySelector('.vector-rich-editor').innerHTML`)});await button('保存文字');
+    const rich=makeRichText('A');rich.paragraphs[0].runs[0].color='#ff000040';setFrom({text:'A',richText:rich});await delay(100);await openRich();await click('.vector-rich-editor');await moveToStart();await key('Enter',['shift']);inputs.push({diagnostic:'soft-break-dom',html:await js(`document.querySelector('.vector-rich-editor').innerHTML`)});await button('保存文字');
     const node=engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from');assert.equal(node.text,'\nA');assert.equal(node.richText.paragraphs[0].runs.find(r=>r.text.includes('A')).color,'#ff000040');
     await openRich();await button('保存文字');assert.equal(engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from').text,'\nA');
   });
   await check('rich-conflict-keeps-draft-unrelated-update-allows-save',async()=>{
-    setFrom({text:'原文字',richText:null});await delay(100);await openRich();await click('.vector-rich-editor');await key('A',['control']);await win.webContents.insertText('保留的草稿');
+    setFrom({text:'原文字',richText:null});await delay(100);await openRich();await click('.vector-rich-editor');await selectAll();await win.webContents.insertText('保留的草稿');
     setFrom({text:'另一处的新文字'});await delay(100);await button('保存文字');assert.equal(await js(`document.querySelector('#workspace-dialog')?.open`),true);assert.equal(await js(`document.querySelector('.vector-rich-editor').textContent`),'保留的草稿');assert.equal(engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from').text,'另一处的新文字');
-    await button('取消');await openRich();await click('.vector-rich-editor');await key('A',['control']);await win.webContents.insertText('可保存的草稿');
+    await button('取消');await openRich();await click('.vector-rich-editor');await selectAll();await win.webContents.insertText('可保存的草稿');
     setFrom({x:70});await delay(100);await button('保存文字');assert.equal(engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from').text,'可保存的草稿');assert.equal(engine.getSnapshot().pages[0].nodes.find(n=>n.id==='from').x,70);
   });
   await check('noncentral-rotation-point-drag-and-agent-conflict',async()=>{

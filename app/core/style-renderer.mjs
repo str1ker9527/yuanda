@@ -1,6 +1,40 @@
 /** Original typed style presentation shared by all authoring and HTML surfaces. */
 import { inspectImageDataUrl } from './image-format.mjs';
 
+// Presentation only. Never materialize the displayed colors in a node, named
+// style, component or view. These pure helpers are also embedded in offline HTML.
+export function fidelityColor(value, level) {
+  if ((level !== 'low' && level !== 'medium') || !value?.startsWith('#')) return value;
+  let hex = value.slice(1);
+  if (hex.length <= 4) hex = [...hex].map(c => c + c).join('');
+  const rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const gray = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+  const saturation = level === 'low' ? 0 : .42;
+  return '#' + rgb.map(c => Math.round(gray + (c - gray) * saturation).toString(16).padStart(2,'0')).join('') + hex.slice(6);
+}
+
+export function fidelityStyle(style, level) {
+  if (level !== 'low' && level !== 'medium') return style;
+  const flat = { ...style, color: fidelityColor(style.color, level), shadows: [], textShadows: [], blur: 0, backdropBlur: 0 };
+  const radius = n => level === 'low' ? 0 : Math.min(6, n / 2);
+  flat.radius = radius(style.radius);
+  if (style.radiusCorners) flat.radiusCorners = Object.fromEntries(Object.entries(style.radiusCorners).map(([k,n]) => [k, radius(n)]));
+  for (const key of ['fill','stroke']) {
+    const paint = style[key+'Paint'];
+    flat[key] = fidelityColor(style[key], level);
+    if (!paint?.stops) continue; // Keep user-supplied images intact.
+    const stops = paint.stops.map(stop => ({ ...stop, color: fidelityColor(stop.color,level) }));
+    const opaque = stops.every(stop => stop.opacity === 1 && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(stop.color));
+    // Flatten opaque gradients. Keep transparent stops so hidden areas do not become solid.
+    flat[key+'Paint'] = opaque ? null : { ...paint, stops };
+    if (opaque) {
+      const mean = i => stops.reduce((sum,stop) => sum + parseInt(stop.color.slice(i, i+2),16),0) / stops.length;
+      flat[key] = '#' + [1,3,5].map(i => Math.round(mean(i)).toString(16).padStart(2,'0')).join('');
+    }
+  }
+  return flat;
+}
+
 export function styleColor(color, opacity = 1) {
   let value = String(color || '#000000').toLowerCase();
   if (value === 'transparent') return 'rgba(0,0,0,0)';

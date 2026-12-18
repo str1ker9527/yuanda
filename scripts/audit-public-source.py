@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import posixpath
 from pathlib import Path, PurePosixPath
 import re
 import stat
@@ -19,29 +20,112 @@ import sys
 from urllib.parse import unquote
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
-GENERATED_IGNORE = (
-    'node_modules/\n.local/\ndist/\nreleases/\nresearch/\ntools/\n'
-    '.agents/\n.codex/\n*.log\n.DS_Store\ndata/\n'
-).encode('utf-8')
-REQUIRED = {
-    'README.md', 'LICENSE', 'package.json', 'package-lock.json', '.gitignore', '.gitattributes',
-    'SOURCE-MANIFEST.json', 'docs/PROJECT_OVERVIEW.md', 'docs/CONTRIBUTING.md',
-    'docs/SECURITY.md', 'docs/ARCHITECTURE.md', 'docs/ROADMAP.md',
-    'docs/FEATURE_MATRIX.md', 'docs/CONTINUE_DEVELOPMENT.md',
-    'docs/MAC_DEVELOPMENT.md', 'docs/RELEASE_NOTES.md',
-    'docs/试玩指南.md', 'docs/Agent接入.md', 'docs/文件说明.md', 'docs/开发接口约定.md',
-    'app/main.mjs', 'app/preload.cjs', 'app/platform-paths.mjs',
-    'app/core/document.mjs', 'app/core/html-export.mjs', 'app/core/html-runtime.mjs',
-    'app/core/rp-export.mjs', 'app/agent-mcp.mjs', 'app/agent-server.mjs',
-    'app/agent-schema.mjs', 'scripts/setup.mjs', 'scripts/start-desktop.mjs',
-    'scripts/platform-runtime.mjs', 'scripts/build-desktop.mjs',
-    'scripts/test-all.mjs', 'scripts/test-desktop.mjs', 'scripts/smoke-desktop.mjs',
-    'scripts/test-agent-mcp-desktop.mjs', 'scripts/verify-release.mjs',
-    'scripts/package-source.py', 'scripts/audit-public-source.py',
-    'scripts/yuanda-agent.mjs', 'scripts/yuanda-mcp.mjs',
-    '.github/workflows/verify.yml', '.github/ISSUE_TEMPLATE/bug_report.md',
-    '.github/ISSUE_TEMPLATE/feature_request.md', '.github/pull_request_template.md',
+# One literal list for staging, ZIP creation and independent audit. Never
+# discover public files from directory contents or from the input manifest.
+# Review additions explicitly, including new dependencies and binary fixtures.
+PUBLIC_FILES = {
+    '': '''
+        .gitattributes .gitignore LICENSE README.md SOURCE-MANIFEST.json package-lock.json package.json
+    ''',
+    '.github/ISSUE_TEMPLATE': '''
+        bug_report.md feature_request.md
+    ''',
+    '.github': '''
+        pull_request_template.md
+    ''',
+    '.github/workflows': '''
+        verify.yml
+    ''',
+    'app': '''
+        agent-files.mjs agent-mcp.mjs agent-schema.mjs agent-server.mjs atomic-write.mjs
+        image-decoder.mjs image-input.mjs library-store.mjs main.mjs platform-paths.mjs preload.cjs project-recovery.mjs recognize-form.js screenshot.mjs selection-assistant.mjs
+    ''',
+    'app/core': '''
+        component-view-model.mjs decimal-model.mjs design-model.mjs document.mjs editor-arrangement.mjs
+        starter.mjs guide-model.mjs screenshot-form.mjs selection-assistant.mjs html-import.mjs hierarchy-model.mjs html-export.mjs html-runtime.mjs image-format.mjs
+        image-model.mjs image-renderer.mjs interaction-model.mjs library-model.mjs page-tree-model.mjs
+        repeater-import.mjs rp-export.mjs rp-html-config.mjs style-model.mjs style-renderer.mjs
+        vector-model.mjs view-commands.mjs view-model.mjs widget-geometry.mjs
+    ''',
+    'app/renderer': '''
+        advanced-tools.css advanced-tools.js docking-enhancements.css docking.js drag-preview.css
+        drag-preview.js editor-shell.css editor-shell.js image-tools.css image-tools.js index.html
+        library-tools.css library-tools.js movement-model.js navigation-model.mjs navigation-tools.css
+        navigation-tools.js outline-tools.css outline-tools.js preview-node-renderer.mjs renderer.js start.css start.js
+        style-tools.css style-tools.js styles.css vector-tools.css vector-tools.js view-tools.js
+        workspace-tools.css workspace-tools.js fidelity.css html-import.css html-import.js screenshot.css screenshot.js selection-assistant.css selection-assistant.js
+    ''',
+    'docs': '''
+        ARCHITECTURE.md Agent接入.md CONTINUE_DEVELOPMENT.md CONTRIBUTING.md Codex原型对话.md
+        FEATURE_MATRIX.md MAC_DEVELOPMENT.md PROJECT_OVERVIEW.md RELEASE_NOTES.md ROADMAP.md
+        SECURITY.md verification-preview.10.json verification-preview.11.json
+        verification-preview.9.json 业务遗漏确认.md 开发接口约定.md 文件说明.md 试玩指南.md
+    ''',
+    'docs/images': '''
+        editor.png preview.png start.png
+    ''',
+    'exports': '''
+        共享样式与格式刷体验.html 原搭体验-0.2.html 周末放映室.html 图片编辑体验.html 层级与分页体验.html 样式与排版体验.html 自适应与母版体验.html
+        面板交互体验.html 页面目录体验.html
+    ''',
+    'samples/forms': '''
+        预约工作坊.png 阅览室预约.html
+    ''',
+    'samples/libraries': '''
+        交互卡片.yuandalib
+    ''',
+    'samples/rp-agent-demo-20261015-v2': '''
+        原搭-图片与跳转演示.rp 原搭-图片与跳转演示.yuanda
+    ''',
+    'samples/rp-batch-20261015': '''
+        四色测试图.png
+    ''',
+    'samples/yuanda': '''
+        任务导入示例.csv 元件库体验.yuanda 共享样式与格式刷体验.yuanda 原搭体验-0.2.yuanda 周末放映室.yuanda 图片编辑体验.yuanda
+        层级与分页体验.yuanda 样式与排版体验.yuanda 自适应与母版体验.yuanda 面板交互体验.yuanda 页面目录体验.yuanda
+    ''',
+    'scripts': '''
+        advanced-ui-regression.mjs audit-public-source.py build-desktop.mjs capture-showcase.mjs
+        clipboard-marker-mock.mjs drag-preview-regression.mjs export-regression.mjs
+        generate-cinema-demo.mjs generate-demo.mjs generate-image-demo.mjs generate-library-demo.mjs
+        generate-page-folders-demo.mjs generate-panel-demo.mjs generate-rp-agent-demo.mjs
+        generate-structure-demo.mjs generate-style-demo.mjs generate-style-inheritance-demo.mjs
+        generate-view-demo.mjs inspect-generated-rp.mjs offscreen-select.mjs package-source.py
+        package-transfer.py platform-runtime.mjs run-advanced-ui-regression.mjs setup.mjs
+        smoke-desktop.mjs start-desktop.mjs test-adaptive-runtime.mjs test-agent-mcp-desktop.mjs
+        test-all.mjs test-close-regression.mjs test-recovery-ui.mjs test-assisted-editing.mjs test-fidelity-ui.mjs test-html-import.mjs test-missing-rules.mjs test-complex-project-integration.mjs test-desktop.mjs
+        test-docking-ui.mjs test-drag-preview.mjs test-edit-safety-ui.mjs test-editor-shell.mjs
+        test-export-regression.mjs test-form-ui.mjs test-global-guides-ui.mjs test-grid-guides-ui.mjs
+        test-hierarchy-ui.mjs test-image-demo.mjs test-image-editor.mjs test-image-input-desktop.mjs
+        test-image-runtime.mjs test-interaction-authoring.mjs test-interaction-events.mjs
+        test-library-desktop.mjs test-library-ui.mjs test-navigation-ui.mjs test-page-folders-ui.mjs
+        test-panel-boundaries.mjs test-panel-demo.mjs test-panel-ui.mjs test-repeater-retention.mjs
+        test-repeater-ui.mjs test-row-aggregate-runtime.mjs test-source-exports.mjs
+        test-source-package.py test-structure-demo.mjs test-style-demo.mjs test-style-editor.mjs
+        test-style-inheritance-demo.mjs test-style-inheritance-editor.mjs
+        test-style-inheritance-runtime.mjs test-style-runtime.mjs test-ui-regression.mjs
+        test-vector-ui.mjs test-view-demo.mjs test-view-editor.mjs ui-regression.mjs verify-release.mjs
+        yuanda-agent.mjs yuanda-mcp.mjs
+    ''',
+    'tests': '''
+        agent-files.test.mjs agent-mcp.test.mjs agent-server.test.mjs atomic-write.test.mjs
+        cinema-demo.test.mjs clipboard-snapshot.test.mjs component-assertions.mjs component-editing.test.mjs
+        component-views.test.mjs core.test.mjs decimal-entry.test.mjs design-model.test.mjs
+        dynamic-panel.test.mjs editor-arrangement.test.mjs editor-shell-locking.test.mjs forms.test.mjs project-recovery.test.mjs fidelity.test.mjs screenshot-form.test.mjs selection-assistant.test.mjs
+        global-guides.test.mjs hierarchy-regression.test.mjs hierarchy.test.mjs image-input.test.mjs
+        image-layout.test.mjs image-model.test.mjs image-regression.test.mjs
+        interaction-events.test.mjs interaction-model.test.mjs library-isolation.test.mjs
+        library-store.test.mjs library.test.mjs locked-visibility.test.mjs movement.test.mjs
+        navigation.test.mjs page-folders.test.mjs panel-copy-regression.test.mjs
+        percent-threshold.test.mjs platform-paths.test.mjs repeater-pagination.test.mjs
+        repeater-paste.test.mjs repeater-retention.test.mjs row-aggregates.test.mjs rp.test.mjs
+        style-inheritance-boundaries.test.mjs style-inheritance-library.test.mjs style-layout.test.mjs
+        style-model.test.mjs vector.test.mjs view-editing.test.mjs view-model.test.mjs
+        view-transaction-boundaries.test.mjs widget-geometry.test.mjs
+    ''',
 }
+REQUIRED = {(PurePosixPath(directory) / name).as_posix()
+            for directory, names in PUBLIC_FILES.items() for name in names.split()}
 ROOT_FILES = {'README.md', 'LICENSE', 'package.json', 'package-lock.json',
               '.gitignore', '.gitattributes', 'SOURCE-MANIFEST.json'}
 ROOT_DIRS = {'app', 'scripts', 'tests', 'docs', 'samples', 'exports', '.github'}
@@ -54,6 +138,8 @@ TEXT_SUFFIXES = {'.md', '.json', '.js', '.mjs', '.cjs', '.css', '.html',
                  '.yml', '.yaml', '.csv', '.py', '.yuanda', '.yuandalib'}
 # Binary fixtures are allowed only by their exact project-owned sample path.
 BINARY_FIXTURES = {
+    'docs/images/start.png', 'samples/forms/预约工作坊.png',
+    'docs/images/editor.png', 'docs/images/preview.png',
     'samples/rp-batch-20261015/四色测试图.png',
     'samples/rp-agent-demo-20261015-v2/原搭-图片与跳转演示.rp',
 }
@@ -72,8 +158,7 @@ RULES = {
     'credential-literal': re.compile(r'''(?ix)(?:["']?(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)["']?)\s*[:=]\s*["'][A-Za-z0-9_+/.=-]{24,}["']'''),
     'credential-url': re.compile(r'https?://[^\s/@:]+:[^\s/@]+@'),
 }
-# These are deliberate invalid-path/platform fixtures and the packager's public
-# placeholder conversion, NOT directory-wide skips.
+# These are deliberate invalid-path/platform fixtures, NOT directory-wide skips.
 # Each exception requires this file, one-based line and the complete line hash.
 # Credential rules are never exempted by this table. Editing a fixture requires
 # review and an explicit exception update; moving it causes a fail-closed finding.
@@ -82,7 +167,6 @@ PATH_FIXTURE_EXCEPTIONS = {
     ('tests/agent-mcp.test.mjs', 162): '3626b6cd3cc166522ad27df96d51e8b649c3e2a48e5e7b9b2da154adf3eee81e',
     ('tests/platform-paths.test.mjs', 11): 'b3fa46e743b5d4addaacabd8c5df7b92c0d786c9f5087f522215b4af60a59865',
     ('tests/platform-paths.test.mjs', 16): '2b83d972d7ee36ee2f06270cfaf81b589a604b6238434f14fa9924176d5fc3d4',
-    ('scripts/package-source.py', 78): '08661217c1831e099b3b3e0b18fba23021b3f5fdc5e9dbef8de659ea108a0e2f',
 }
 
 
@@ -96,7 +180,13 @@ def safe_relative(name: object) -> bool:
     if name.startswith('/') or any(ord(c) < 32 for c in name):
         return False
     parts = name.split('/')
-    return all(p not in ('', '.', '..') for p in parts) and str(PurePosixPath(name)) == name
+    # Also reject names that Windows cannot faithfully extract or treats as devices.
+    for part in parts:
+        if not part or part.endswith((' ', '.')) or any(c in part for c in '<>"|?*'):
+            return False
+        if re.fullmatch(r'(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])', part.split('.')[0].rstrip()):
+            return False
+    return str(PurePosixPath(name)) == name
 
 
 def linked(p: Path) -> bool:
@@ -168,6 +258,8 @@ def audit(stage_input: Path) -> dict:
 
     for required in sorted(REQUIRED - files.keys()):
         flag(required, 'required-file-missing')
+    for unexpected in sorted(files.keys() - REQUIRED):
+        flag(unexpected, 'unapproved-source-path')
     folded = {}
     for name in files:
         previous = folded.setdefault(name.casefold(), name)
@@ -202,14 +294,9 @@ def audit(stage_input: Path) -> dict:
                 flag(name, 'manifest-size-mismatch')
             if entry['sha256'] != digest(content):
                 flag(name, 'manifest-sha256-mismatch')
-        expected = listed | {'SOURCE-MANIFEST.json', '.gitignore'}
+        expected = listed | {'SOURCE-MANIFEST.json'}
         for name in sorted(files.keys() - expected):
             flag(name, 'file-not-in-manifest')
-        # The current packager emits .gitignore outside the hash list. Verify its
-        # exact bytes instead of allowing arbitrary unmanifested contents.
-        if '.gitignore' not in listed and files.get('.gitignore') != GENERATED_IGNORE:
-            flag('.gitignore', 'unmanifested-gitignore-content-mismatch')
-
     version = None
     try:
         package = json.loads(files.get('package.json', b''))
@@ -230,6 +317,8 @@ def audit(stage_input: Path) -> dict:
         flag('LICENSE', 'mit-license-text-missing')
 
     source_path_markers = {str(SOURCE_ROOT), SOURCE_ROOT.as_posix()}
+    # Match archive names exactly, even on case-insensitive macOS and Windows volumes.
+    link_targets = set(files) | {p.as_posix() for name in files for p in PurePosixPath(name).parents}
     text_files, markdown_links = 0, 0
     for name, content in files.items():
         if name in BINARY_FIXTURES:
@@ -245,7 +334,7 @@ def audit(stage_input: Path) -> dict:
                 if not pattern.search(line):
                     continue
                 if rule in {'absolute-windows-path', 'personal-home-path'} and PATH_FIXTURE_EXCEPTIONS.get((name, no)) == digest(line.encode('utf-8')):
-                    exceptions.append({'file': name, 'line': no, 'rule': rule, 'reason': 'exact-reviewed-portable-placeholder' if name == 'scripts/package-source.py' else 'exact-reviewed-invalid-path-or-platform-fixture'})
+                    exceptions.append({'file': name, 'line': no, 'rule': rule, 'reason': 'exact-reviewed-invalid-path-or-platform-fixture'})
                 else:
                     flag(name, rule, no)
             if any(marker in line for marker in source_path_markers):
@@ -278,14 +367,13 @@ def audit(stage_input: Path) -> dict:
                 if not target:
                     continue
                 markdown_links += 1
-                path = (stage / name).parent / target
-                try:
-                    if not path.resolve().is_relative_to(stage):
-                        flag(name, 'markdown-link-outside-stage', no)
-                    elif not path.exists():
-                        flag(name, 'markdown-relative-link-missing', no)
-                except (OSError, ValueError):
+                path = posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
+                if '\\' in target or '\x00' in target:
                     flag(name, 'markdown-link-invalid', no)
+                elif path == '..' or path.startswith(('../', '/')):
+                    flag(name, 'markdown-link-outside-stage', no)
+                elif path not in link_targets:
+                    flag(name, 'markdown-relative-link-missing', no)
     return {
         'ok': not findings, 'version': version, 'checkedAt': datetime.now(timezone.utc).isoformat(),
         'auditorSha256': digest(Path(__file__).read_bytes()),

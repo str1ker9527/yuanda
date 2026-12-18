@@ -67,7 +67,7 @@ if (!process.versions.electron) {
       assert.equal(await style('default-card', 'fontSize'), '19px');
     });
     await check('parent-hover-reaches-child-and-local-card-then-releases', async () => {
-      for (const id of ['parent-card','child-card','local-card']) { await hover(id); assert.equal(await style(id, 'backgroundColor'), 'rgb(222, 222, 222)'); }
+      for (const id of ['parent-card','child-card','local-card']) { await hover(id); await wait(async () => await style(id, 'backgroundColor') === 'rgb(222, 222, 222)', 'hover fill for ' + id); }
       await away(); assert.equal(await style('local-card', 'backgroundColor'), 'rgb(255, 255, 255)');
     });
     await check('tutorial-selected-disabled-and-reset-actions-work', async () => {

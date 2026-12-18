@@ -19,7 +19,7 @@ export const VIEW_EDIT_COMMANDS = Object.freeze([
   'insertComponent','detachComponent','setComponentOverride','clearComponentOverride','setComponentInstanceView','insertLibraryItem',
   'createDynamicPanel','createRepeater','addPanelState','updatePanelState','assignPanelNodes','removePanelState','setInitialPanelState',
   'moveContainer','duplicatePanelState','reorderPanelState','setPanelOptions','setRepeaterData','addRepeaterRows','updateRepeaterRow',
-  'removeRepeaterRows','setRepeaterTemplate','setRepeaterFilter','setRepeaterSort','setRepeaterPagination','setRepeaterMarks',
+  'removeRepeaterRows','setRepeaterTemplate','setRepeaterFilter','setRepeaterSort','setRepeaterRetention','setRepeaterPagination','setRepeaterMarks',
   'importRepeaterData','setNodesPlaced'
 ]);
 

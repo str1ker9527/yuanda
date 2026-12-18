@@ -1,4 +1,5 @@
 import { validateProject, normalizeProject } from './document.mjs';
+import { parseDecimal, decimalTotal } from './decimal-model.mjs';
 import { getOrderedPages } from './page-tree-model.mjs';
 import { evaluateExpression, chooseInteractionCases, getEventSettings, selectRepeaterRows, selectRepeaterPage, resolveAdaptivePage, getNodeDescendants } from './interaction-model.mjs';
 import { getVectorGeometry, connectorPoints, connectorAnchor, pathData, richRunStyle } from './vector-model.mjs';
@@ -8,7 +9,7 @@ import { resolveComponentCanvas } from './component-view-model.mjs';
 import { computeImageLayout, loadImageSource, computeImageTextLayout, paintImageContent } from './image-renderer.mjs';
 import { inspectImageBytes, inspectImageDataUrl } from './image-format.mjs';
 import { getNodeOrigin, rotateNodePoint, getNodeBounds } from './widget-geometry.mjs';
-import { styleColor, resolveNodeVisual, styleGradientGeometry, styleRoundedPath, loadStyleImage, applyStylePaint, applyStyleShadows, applyVectorVisual, applyNodeVisual } from './style-renderer.mjs';
+import { fidelityColor, fidelityStyle, styleColor, resolveNodeVisual, styleGradientGeometry, styleRoundedPath, loadStyleImage, applyStylePaint, applyStyleShadows, applyVectorVisual, applyNodeVisual } from './style-renderer.mjs';
 import { newStyleDefaults, getBuiltinStyle, resolveNamedStylePatch, resolveNodeBaseStyle, resolveNodeStateStyles, resolveNodeBaseAppearance } from './style-model.mjs';
 
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -21,8 +22,8 @@ export function exportHtml(project) {
   // Runtime only sees drawable pages, in visible tree order. Collapsing a folder
   // is an editor preference and never hides its children from the prototype.
   project.pages = getOrderedPages(project);
-  const functions = [evaluateExpression, chooseInteractionCases, getEventSettings, selectRepeaterRows, selectRepeaterPage, newStyleDefaults, getBuiltinStyle, resolveNamedStylePatch, resolveNodeBaseStyle, resolveNodeStateStyles, resolveNodeBaseAppearance, resolveComponentCanvas, resolveViewChain, getCanvasViewOverrides, getCanvasViews, selectAdaptiveView, resolveCanvasView, resolveAdaptivePage, getNodeDescendants, getNodeOrigin, rotateNodePoint, getNodeBounds, connectorAnchor, connectorPoints, pathData, getVectorGeometry, richRunStyle, inspectImageBytes, inspectImageDataUrl, styleColor, resolveNodeVisual, styleGradientGeometry, styleRoundedPath, loadStyleImage, applyStylePaint, applyStyleShadows, applyVectorVisual, applyNodeVisual, computeImageLayout, loadImageSource, computeImageTextLayout, paintImageContent];
-  const runtime = `const fmt=value=>String(Math.round(value*10000)/10000);\n${functions.map(fn => fn.toString()).join('\n')}\n(${htmlRuntime.toString()})(evaluateExpression,chooseInteractionCases,selectRepeaterRows,resolveAdaptivePage,getNodeDescendants,getVectorGeometry,connectorPoints,selectRepeaterPage,getCanvasViews,selectAdaptiveView,paintImageContent,applyNodeVisual,applyVectorVisual,resolveNodeVisual,getNodeBounds,rotateNodePoint,richRunStyle,getEventSettings);`;
+  const functions = [parseDecimal, decimalTotal, evaluateExpression, chooseInteractionCases, getEventSettings, selectRepeaterRows, selectRepeaterPage, newStyleDefaults, getBuiltinStyle, resolveNamedStylePatch, resolveNodeBaseStyle, resolveNodeStateStyles, resolveNodeBaseAppearance, resolveComponentCanvas, resolveViewChain, getCanvasViewOverrides, getCanvasViews, selectAdaptiveView, resolveCanvasView, resolveAdaptivePage, getNodeDescendants, getNodeOrigin, rotateNodePoint, getNodeBounds, connectorAnchor, connectorPoints, pathData, getVectorGeometry, richRunStyle, inspectImageBytes, inspectImageDataUrl, fidelityColor, fidelityStyle, styleColor, resolveNodeVisual, styleGradientGeometry, styleRoundedPath, loadStyleImage, applyStylePaint, applyStyleShadows, applyVectorVisual, applyNodeVisual, computeImageLayout, loadImageSource, computeImageTextLayout, paintImageContent];
+  const runtime = `const fmt=value=>String(Math.round(value*10000)/10000);\n${functions.map(fn => fn.toString()).join('\n')}\n(${htmlRuntime.toString()})(evaluateExpression,chooseInteractionCases,selectRepeaterRows,resolveAdaptivePage,getNodeDescendants,getVectorGeometry,connectorPoints,selectRepeaterPage,getCanvasViews,selectAdaptiveView,paintImageContent,applyNodeVisual,applyVectorVisual,resolveNodeVisual,getNodeBounds,rotateNodePoint,richRunStyle,getEventSettings,fidelityStyle,fidelityColor);`;
   return `<!doctype html>
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

@@ -4,9 +4,9 @@
 
 ## 开发环境
 
-当前经过验证的主要开发平台是 Windows。锁文件中的 Electron 下载工具链要求 Node.js 至少为 **22.12.0**；开发时使用满足此下限的 Node.js 和随附 npm。Python 3 用于源码/迁移 ZIP 打包和公开源码审计，不是编辑器的运行依赖。macOS 的本机验证状态另见平台开发说明，不能用 Windows 结果替代。
+开发使用 **Node.js 22.12.0 或更新版本**及随附 npm。源码归档和发布前检查另需 Python 3.9 或更新版本。平台验证记录见[版本记录](RELEASE_NOTES.md)，运行步骤见 [Mac 与 Windows 开发指南](MAC_DEVELOPMENT.md)。
 
-**窗口：项目目录中的终端。**在下载或克隆的仓库根目录运行：
+在下载或克隆的仓库根目录打开终端，依次运行下列命令。
 
 ```text
 node scripts/setup.mjs
@@ -44,7 +44,17 @@ npm test
 npm run test:all
 ```
 
-完整检查会启动隔离的 Electron 实例，生成项目内报告，检查编辑界面、HTML 运行器、文件与 MCP。当前部分桌面检查仍有 Windows 平台假设；其他系统需要先完成平台适配，再分别记录通过与未覆盖项。
+完整检查会启动隔离的 Electron 实例，生成测试报告并重建部分演示文件。请在干净的工作副本执行，先把改过的自有示例另存到别处。Mac 耗时较长时可以运行 `caffeinate -i npm run test:all`，防止测试期间因空闲而休眠。合盖或主动睡眠仍可能中断测试。
+
+### 对照示例与截图
+
+```sh
+node scripts/test-source-exports.mjs
+node scripts/capture-showcase.mjs
+python3 -B scripts/test-source-package.py
+```
+
+第一条用当前导出器比对 9 份独立网页，并解析基础 RP 示例。第二条在独立目录打开真实编辑器，替代系统文件选择框，检查放映室的选座、换座和跨页确认。生成的 PNG 位于命令输出的 `.local/showcase/run-*/`，人工检查后再将需要公开的编辑器和预览截图复制到 `docs/images/`。第三条检查公开文件清单、目录与 ZIP 的一致性和拒绝用例。Windows 可将 `python3` 换为指向相同版本的 `python`。
 
 针对某个问题可以单独运行 `scripts/` 下相应测试。测试命名及职责见 [文件说明](文件说明.md)。最终报告应写清执行命令、应用版本、平台、是否真实输入，以及是否使用替身。例如系统剪贴板替身通过，不能表述成跨应用剪贴板已通过。
 
@@ -66,7 +76,7 @@ python scripts/package-source.py --stage .local/public-stage
 python scripts/audit-public-source.py .local/public-stage
 ```
 
-目标目录已存在时打包脚本会停止，保留旧内容。审计在 Git 初始化之前运行，检查清单哈希、文件集合、链接/路径、必要文档和常见敏感模式，只报告命中文件及行号。报告写入运行脚本所在仓库的 `.local/public-release/`；规则扫描不代替人工检查样本来源，也不证明没有所有类型的秘密。不要将报告或运行数据一起提交。
+目录或 ZIP 已存在时会停止以保护旧内容。公开文件清单在 [audit-public-source.py](../scripts/audit-public-source.py) 的 `PUBLIC_FILES` 中，新增脚本、测试、样本或截图时应单独审查并显式登记。打包会为每个文件生成长度和 SHA-256 摘要，清单文件自身除外。审核通过后，用新目录中的 `SOURCE-MANIFEST.json` 更新仓库根清单。审计报告位于脚本所在仓库的 `.local/public-release/`。规则检查无法覆盖所有秘密和授权问题，提交前仍需人工检查。
 
 ## 提交问题或 Pull Request
 

@@ -1,5 +1,5 @@
 /** 原搭离线预览运行器。只解释经验证的数据和表达式，不执行项目提供的代码。 */
-export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRepeaterRows, resolveAdaptivePage, getNodeDescendants, getVectorGeometry, connectorPoints, selectRepeaterPage, getCanvasViews, selectAdaptiveView, paintImageContent, applyNodeVisual, applyVectorVisual, resolveNodeVisual, getNodeBounds, rotateNodePoint, richRunStyle, getEventSettings) {
+export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRepeaterRows, resolveAdaptivePage, getNodeDescendants, getVectorGeometry, connectorPoints, selectRepeaterPage, getCanvasViews, selectAdaptiveView, paintImageContent, applyNodeVisual, applyVectorVisual, resolveNodeVisual, getNodeBounds, rotateNodePoint, richRunStyle, getEventSettings, fidelityStyle, fidelityColor) {
   'use strict';
   const project = JSON.parse(document.getElementById('yuanda-model').textContent);
   const stage = document.getElementById('stage'), picker = document.getElementById('pages'), viewPicker = document.getElementById('views');
@@ -9,6 +9,22 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
   let records = new Set(), instanceCount = 0, lastPointer = { x: 0, y: 0 };
   let runtimeChanges = new WeakMap();
   let repeaterStates = new WeakMap();
+  // Scope keys include the page and every ancestor list and row ID. Never
+  // share row data between templates, browser tabs or separate experiences.
+  const retainedRows = new Map();
+  function restoreRows(scope) {
+    if (!retainedRows.size) return;
+    for (const id of scope.own) {
+      const key = scope.key + ':' + id, rows = retainedRows.get(key);
+      if (!rows) continue;
+      const data = scope.nodes.get(id).repeater;
+      data.rows = rows;
+      // Marks reset on entry, but a deleted design row cannot remain marked.
+      const present = new Set(rows.map(row => row.id));
+      data.markedRowIds = data.markedRowIds.filter(id => present.has(id));
+      retainedRows.delete(key);
+    }
+  }
   const pinnedLayer=element('div','pinned-layer');document.body.append(pinnedLayer);
   let pointerDrag=null,suppressedClick=null,protectedGesture=null;
   let caseMenu=null, focusCause=null, menuFocusTransfer=0, continuousEvents=new Map();
@@ -53,6 +69,7 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
         const owner = scopeFor(scope, value.nodeId), referenced = owner?.nodes.get(value.nodeId);
         if (referenced && Object.hasOwn(referenced.bindings || {}, value.property)) applyBinding(referenced, value.property, owner, chain);
       }
+      if (value.op === 'anyRow') dependencies(value.where);
       for (const argument of value.args || []) dependencies(argument);
     }
     dependencies(expression); const value = evaluate(expression, scope);
@@ -62,7 +79,8 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
   }
   function stateStyle(record) {
     const node = record.node, styles = node.stateStyles || {}, flags = record.flags, inactive = disabled(record);
-    return { ...node.style, ...(['input', 'textarea'].includes(node.type) && !node.value ? styles.hint : {}), ...(!inactive && flags.hover ? styles.hover : {}), ...(!inactive && flags.focus ? styles.focus : {}), ...(!inactive && flags.pressed ? styles.pressed : {}), ...(node.selected ? styles.selected : {}), ...(node.error ? styles.error : {}), ...(inactive ? styles.disabled : {}) };
+    const style = { ...node.style, ...(['input', 'textarea'].includes(node.type) && !node.value ? styles.hint : {}), ...(!inactive && flags.hover ? styles.hover : {}), ...(!inactive && flags.focus ? styles.focus : {}), ...(!inactive && flags.pressed ? styles.pressed : {}), ...(node.selected ? styles.selected : {}), ...(node.error ? styles.error : {}), ...(inactive ? styles.disabled : {}) };
+    return project.fidelity ? fidelityStyle(style, project.fidelity) : style;
   }
   function drawVector(record, style) {
     const node = record.node, all = [...record.scope.nodes.values()].map(value => { const source = recordFor(record.scope, value.id); return source ? { ...value, style: stateStyle(source) } : value; });
@@ -90,7 +108,7 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
   }
   function updateRecord(record) {
     const { node, el, scope } = record;
-    for (const key of Object.keys(node.bindings || {})) if (key !== 'checked' || !record.pendingChecked) applyBinding(node, key, scope);
+    for (const key of Object.keys(node.bindings || {})) if (key !== 'paste' && (key !== 'checked' || !record.pendingChecked)) applyBinding(node, key, scope);
     const inactive = disabled(record); if (inactive) record.flags = {};
     const style = stateStyle(record), parentNode = record.parentRecord?.node;
     if (node.type === 'path' || node.type === 'connector') drawVector(record, style);
@@ -107,7 +125,10 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
         input.setAttribute('aria-readonly', String(!!node.readOnly));
       }
       if (node.type === 'checkbox' || node.type === 'radio') { input.checked = !!node.checked; record.label.textContent = node.text; }
-      else { if (input.value !== String(node.value ?? '')) input.value = String(node.value ?? ''); if ('placeholder' in input) input.placeholder = node.text; }
+      else {
+        if (!record.pendingInput && !record.composing && input.value !== String(node.value ?? '')) input.value = String(node.value ?? '');
+        if ('placeholder' in input) input.placeholder = node.text;
+      }
     } else if (node.type === 'image') { paintImageContent(el, node, { style }); }
     else if (!node.panel && !node.repeater && !['path', 'connector', 'line', 'table'].includes(node.type)) {
       const signature = JSON.stringify([node.text, node.richText]); if (record.textSignature !== signature) { if (node.richText) drawRichText(record); else { record.textContent = element('div', 'yuanda-node-content'); record.textContent.textContent = node.text; el.replaceChildren(record.textContent); } record.textSignature = signature; }
@@ -116,6 +137,8 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
     if (node.panel) { el.style.overflow='visible';const scroll=node.panel.scroll||{x:'none',y:'none'},scrolling=scroll.x!=='none'||scroll.y!=='none';for(const [id,state]of record.states){state.hidden=id!==record.stateId;for(const axis of ['x','y'])state.style[axis==='x'?'overflowX':'overflowY']=scroll[axis]==='auto'?'auto':scroll[axis]==='always'?'scroll':scrolling||node.panel.clip?'hidden':'visible';}el.style.touchAction=node.panel.drag?.enabled?'none':'auto'; }
     if (node.repeater) updateRepeater(record);
     applyNodeVisual(el, node, { style, contentElement: record.textContent || record.checkLabel, controlElement: ['input', 'textarea', 'select'].includes(node.type) ? record.input : null, uid: 'node-' + record.uid });
+    // The live list, unlike the design surface, needs a scrollable viewport.
+    if (node.repeater) el.style.overflow = 'auto';
   }
   function disposeWithin(container) {
     const roots=[...records].filter(record=>container.contains(record.el)||record.anchor&&container.contains(record.anchor));
@@ -140,6 +163,7 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
         const item = element('div', 'repeater-item'); item.dataset.rowId = row.id;
         const scope = newScope(record.scope, ids, row.values, record.scope.key + ':' + record.node.id + ':' + row.id);
         scope.rowId = row.id; scope.repeaterNode = record.node;
+        restoreRows(scope);
         entry = { el: item, scope }; record.items.set(row.id, entry); record.content.append(item);
         for (const id of data.templateIds) createNode(scope.nodes.get(id), item, scope, record);
       }
@@ -263,8 +287,59 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
     if (node.type === 'radio' && input.checked && node.radioGroup) for (const other of records) if (other.node.type === 'radio' && other.scope === scope && other.node.radioGroup === node.radioGroup) { other.node.checked = other === record; other.input.checked = other === record; }
     node.value = input.value; node.checked = !!input.checked; changed(node, 'value');
   }
+  function pasteColumn(record, event) {
+    const text = event.clipboardData?.getData('text/plain');
+    if (!text || !/[\r\n\t]/.test(text) || event.defaultPrevented) return;
+    event.preventDefault();
+    const { node, scope } = record;
+    const list = recordFor(scope.parent, scope.repeaterNode.id);
+    const rows = getRepeaterPage(list.node, list.scope).rows;
+    const first = rows.findIndex(row => row.id === scope.rowId);
+    const column = node.bindings.value.column;
+    const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n', rows.length + 1);
+    const output = document.getElementById('runtime-status');
+    const reject = (offset, reason) => {
+      output.hidden = false;
+      output.textContent = '未粘贴。剪贴板第 ' + (offset + 1) + ' 行' + reason + '，原值已保留。';
+      output.dataset.lastPasteError = output.textContent;
+    };
+    const pending = [];
+    for (const [offset, value] of lines.entries()) {
+      const row = rows[first + offset];
+      if (!row || first < 0) return reject(offset, '超出当前页的显示范围');
+      const target = list.items.get(row.id)?.scope.records.get(node.id);
+      if (!target?.input || target.input.readOnly || disabled(target) || !shown(target)) return reject(offset, '对应的输入框不可编辑');
+      if (value.includes('\t')) return reject(offset, '含有多列，请只粘贴一列');
+      if (!value.trim()) return reject(offset, '为空');
+      if (value.length > (target.node.maxLength ?? 50000)) return reject(offset, '超出输入长度限制');
+      const data = { ...eventData(event, target), value, rowId: row.id };
+      if (evaluate(target.node.bindings.paste, target.scope, data) !== true) return reject(offset, '未通过校验');
+      pending.push({ row, target, data });
+    }
+    if (output.dataset.lastPasteError === output.textContent) {
+      output.hidden = true;
+      output.textContent = '';
+      delete output.dataset.lastPasteError;
+    }
+    for (const { row, data } of pending) row.values[column] = data.value;
+    refresh();
+    for (const { target, data } of pending) activate(target, 'input', event, data);
+  }
   function bindEvents(record) {
     const { el, node } = record, target = record.input || el;
+    if (record.scope.repeaterNode && node.type === 'input' && Object.hasOwn(node.bindings, 'paste')) {
+      target.addEventListener('paste', event => pasteColumn(record, event));
+    }
+    if (record.input && node.bindings?.value?.op === 'item' && hasEvent(record, 'input')) {
+      target.addEventListener('compositionstart', () => { record.composing = true; });
+      target.addEventListener('compositionend', () => {
+        record.composing = false;
+        // Allow the browser to dispatch its final input before reconciling.
+        setTimeout(() => {
+          if (records.has(record) && !record.pendingInput && !record.composing) updateRecord(record);
+        }, 0);
+      });
+    }
     const events = ['click', 'dblclick', 'contextmenu', 'mousemove', 'mouseenter', 'mouseleave', 'mousedown', 'mouseup', 'change', 'input', 'focus', 'blur', 'keydown', 'keyup'];
     for (const type of events) (['mouseenter','mouseleave'].includes(type) ? el : target).addEventListener(type, event => {
       if (disabled(record)) return;
@@ -278,6 +353,19 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
       if (type === 'mouseenter') record.flags.hover = true; if (type === 'mouseleave') { record.flags.hover = false; record.flags.pressed = false; }
       if (type === 'mousedown') record.flags.pressed = true; if (type === 'mouseup') record.flags.pressed = false;
       if (type === 'focus') record.flags.focus = true; if (type === 'blur') record.flags.focus = false;
+      if (type === 'input' && node.bindings?.value?.op === 'item' && hasEvent(record,type)) {
+        // Intermediate actions, bubbling events and earlier keystrokes may all
+        // refresh the old binding. Reconcile the DOM only after the latest input.
+        activate(record, type, event, data);
+        const task = queues.get(record.uid);
+        record.pendingInput = task;
+        task?.then(() => {
+          if (record.pendingInput !== task) return;
+          record.pendingInput = null;
+          if (records.has(record)) updateRecord(record);
+        }).catch(notice);
+        return;
+      }
       if (['input', 'change'].includes(type)) refresh(); else {updateRecord(record);if(node.panel)layoutPanels();for(const connector of records)if(connector.node.type==='connector'&&[connector.node.connector?.from?.nodeId,connector.node.connector?.to?.nodeId].some(id=>id&&recordFor(connector.scope,id)===record))updateRecord(connector);}
       activate(record, type, event, data);
       if (type === 'keydown' && !record.input && el.tagName !== 'BUTTON' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); activate(record, 'click', event); }
@@ -301,7 +389,7 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
     if (node.type === 'checkbox' || node.type === 'radio') { const label = element('label', 'check-label'), input = element('input'); input.type = node.type; input.name = node.radioGroup ? scope.key + ':' + node.radioGroup : record.uid; input.setAttribute('aria-label', node.name); const text = element('span'); label.append(input, text); el.append(label); record.input = input; record.label = text; record.checkLabel = label; }
     if (node.type === 'table') { const table = element('table'); for (const [index, cells] of (node.rows || []).entries()) { const row = element('tr'); for (const value of cells) { const cell = element(index === 0 ? 'th' : 'td'); cell.textContent = value; row.append(cell); } table.append(row); } el.append(table); }
     if (node.panel) for (const state of node.panel.states) { const content = element('div', 'panel-state'); content.dataset.stateId = state.id; record.states.set(state.id, content);el.append(content);content.addEventListener('scroll',event=>{if(record.stateId===state.id&&!disabled(record)&&shown(record))activate(record,'scroll',event,eventData(event,record));},{passive:true});for (const id of state.nodeIds) createNode(scope.nodes.get(id), content, scope, record); }
-    if (node.repeater) { record.content = element('div', 'repeater-content'); el.append(record.content); el.style.overflow = 'auto'; }
+    if (node.repeater) { record.content = element('div', 'repeater-content'); el.append(record.content); }
     updateRecord(record); bindEvents(record);
     queueLoad(record);
     return record;
@@ -342,7 +430,16 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
           data.rows.push(...action.rows.map(row => { let id; do { id = 'runtime-row-' + ++serial; } while (data.rows.some(item => item.id === id)); return { id, values: Object.fromEntries(Object.entries(row.values).map(([key, value]) => [key, evaluate(value, scope, event)])) }; }));
         }
         else if (action.type === 'deleteRows') { data.rows = data.rows.filter(row => !matches(row)); data.markedRowIds = (data.markedRowIds || []).filter(id => data.rows.some(row => row.id === id)); }
-        else if (action.type === 'updateRows') { for (const row of data.rows) if (matches(row)) { const updates = Object.fromEntries(Object.entries(action.values).map(([key, expression]) => [key, evaluateExpression(expression, rowContext(row))])); Object.assign(row.values, updates); } }
+        else if (action.type === 'updateRows') {
+          // A condition or value may read the entire list. Stage writes so the
+          // same action always sees the pre-update list, regardless of row order.
+          const fields = Object.entries(action.values);
+          const changes = data.rows.filter(matches).map(row => {
+            const context = rowContext(row);
+            return [row, Object.fromEntries(fields.map(([key, expr]) => [key, evaluateExpression(expr, context)]))];
+          });
+          for (const [row, values] of changes) Object.assign(row.values, values);
+        }
         else if (action.type === 'filterRows') data.filter = clone(action.where);
         else if (action.type === 'sortRows') data.sort = { column: action.column, descending: action.descending };
         else if (action.type === 'markRows') {
@@ -385,13 +482,18 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
     if(viewPicker)viewPicker.value=selectedOptionValue();
     if(previousViewId!==activeView)activate(null,'adaptiveViewChange',{}, {viewId:activeView,previousViewId,reason,_viewDepth:depth,_interactionDepth:depth});
   }
-  function showPage(id) {
+  function showPage(id, restart = false) {
     const source = project.pages.find(page => page.id === id); if (!source) return;
+    if (restart) retainedRows.clear();
+    else for (const { scope, node } of records) {
+      if (node.repeater?.retainRowsOnNavigate) retainedRows.set(scope.key + ':' + node.id, node.repeater.rows);
+    }
     generation++;caseMenu?.cancel();continuousEvents=new Map();endDrag(null,true);suppressedClick=null;protectedGesture=null;pinnedLayer.replaceChildren(); for (const [timer, resolve] of pending) { clearTimeout(timer); resolve(false); } pending = new Map(); queues = new Map(); records = new Set(); instanceCount = 0; runtimeChanges = new WeakMap(); repeaterStates = new WeakMap();
     const status = document.getElementById('runtime-status'); if (status) { status.hidden = true; status.textContent = ''; }
     activeView = selectedView(source); page = resolveAdaptivePage(source, window.innerWidth, requestedView, project); stage.replaceChildren();
     root = { nodes: new Map(page.nodes.map(node => [node.id, node])), own: new Set(page.nodes.map(node => node.id)), records: new Map(), parent: null, item: {}, key: page.id };
-    Object.assign(stage.style, { width: page.width + 'px', height: page.height + 'px', background: page.background }); picker.value = page.id;
+    restoreRows(root);
+    Object.assign(stage.style, { width: page.width + 'px', height: page.height + 'px', background: project.fidelity ? fidelityColor(page.background,project.fidelity) : page.background }); picker.value = page.id;
     document.getElementById('current-page').textContent = page.name; document.title = page.name + ' · ' + project.name;
     if (viewPicker) {const views=getCanvasViews(project,source);viewPicker.replaceChildren(); for (const [id, title] of [['auto', '自动适应'], ['base', '基础视图'], ...views.map(view => [viewOptionValue(view.id), view.name])]) { const option = element('option'); option.value = id; option.textContent = title; viewPicker.append(option); } viewPicker.value = selectedOptionValue(); viewPicker.hidden = !views.length; }
     const owned = new Set(page.nodes.flatMap(node => node.panel ? node.panel.states.flatMap(state => state.nodeIds) : node.repeater?.templateIds || []));
@@ -400,7 +502,7 @@ export function htmlRuntime(evaluateExpression, chooseInteractionCases, selectRe
   for (const page of project.pages) { const option = element('option'); option.value = page.id; option.textContent = page.name; picker.append(option); }
   picker.addEventListener('change', () => { requestedView = undefined; showPage(picker.value); });
   if (viewPicker) viewPicker.addEventListener('change', () => { requestedView = viewPicker.value === 'auto' ? undefined : viewPicker.value === 'base' ? null : viewPicker.value.startsWith('view:')?viewPicker.value.slice(5):viewPicker.value; applyAdaptiveView(); });
-  document.getElementById('restart').addEventListener('click', () => { for (const variable of project.variables || []) variables[variable.name] = clone(variable.value); showPage(page.id); });
+  document.getElementById('restart').addEventListener('click', () => { for (const variable of project.variables || []) variables[variable.name] = clone(variable.value); showPage(page.id, true); });
   window.addEventListener('resize', () => { if(!page)return;caseMenu?.cancel();if(requestedView===undefined){const source=project.pages.find(item=>item.id===page.id);if(selectedView(source)!==activeView)applyAdaptiveView('resize');}layoutPanels();activate(null,'windowResize',{}, {...eventData({}),reason:'resize'}); });
   let previousScroll={x:window.scrollX,y:window.scrollY};
   window.addEventListener('scroll',event=>{const current={x:window.scrollX,y:window.scrollY},data={...eventData(event),scrollDeltaX:current.x-previousScroll.x,scrollDeltaY:current.y-previousScroll.y};previousScroll=current;if(page)activate(null,'windowScroll',event,data);},{passive:true});

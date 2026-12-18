@@ -1,93 +1,78 @@
-# 在 Mac 上继续开发原搭
+# 在 Mac 和 Windows 上运行原搭
 
-源码可以继续在 Mac 上开发。当前增加了 Mac 原生运行路径、项目内依赖安装、开发启动和本机 `.app` 打包入口；**这些改动已在 Windows 做路径单元检查和回归，尚无 Mac 实机验收结果**。Windows 的 `.exe` 不能直接变成 Mac 应用，也不要把 Windows 的 `node_modules` 复制过去使用。
+从源码启动可以修改编辑器、运行测试或制作本机开发包。已有完整开发包时，直接双击应用即可，不需要安装 Node.js。只想试用交互，可以在浏览器中打开 `exports/周末放映室.html`，按[试玩指南](试玩指南.md)选座、确认，再换座。
 
-## 1. 把项目放到自己的开发文件夹
+## 1. 准备开发目录
 
-在 Mac 的 **访达（Finder）** 中解压源码包，放到自己有写入权限的目录。也可以从 GitHub 克隆源码。整个项目目录要保留；不要只取 `app` 文件夹。
+把完整仓库放到本机可写目录中。Mac 打开「终端」，Windows 打开 PowerShell 或命令提示符，进入能看到 `package.json`、`package-lock.json`、`app/` 和 `scripts/` 的仓库根目录。Mac 上可以键入 `cd` 和一个空格，把访达中的项目文件夹拖入终端，再按回车。
 
-源码包不需要原电脑的 Axure 安装文件、逆向工具、运行缓存或 Agent 临时令牌。已有设计可以单独携带 `.yuanda` 工程，在新电脑用“打开”载入。`.rp` 是有限范围的导出格式，不能代替原搭完整工程的往返保存。
-
-## 2. 首次安装依赖
-
-打开 Mac 的 **终端（Terminal）**。输入 `cd` 和一个空格，把解压后的项目文件夹拖进终端，再按回车。之后的命令都在这个终端窗口完成。
-
-先检查 Node.js：
+使用 **Node.js 22.12.0 或更新版本**及配套 npm。先检查运行环境。
 
 ```sh
 node --version
 npm --version
-```
-
-开发脚本要求 Node.js 22.12.0 或更新版本，并且带有 npm。若显示找不到命令，先在这台 Mac 上准备 Node.js；原搭的安装脚本不会替你修改系统或安装全局工具。Apple 芯片使用原生 arm64 Node，Intel Mac 使用 x64 Node。用下面的命令确认当前环境：
-
-```sh
 node -p "process.platform + ' / ' + process.arch"
 ```
 
-应显示 `darwin / arm64` 或 `darwin / x64`。然后安装项目依赖：
+| 主机 | 常见输出 | 本机开发包入口 |
+| --- | --- | --- |
+| Apple 芯片 Mac | `darwin / arm64` | `原搭.app` |
+| Intel Mac | `darwin / x64` | `原搭.app`，未在 Intel Mac 实测 |
+| Windows x64 | `win32 / x64` | `原搭.exe` |
+
+换电脑时复制源码和个人工程，在新机重新安装依赖。Electron 运行时随平台和架构变化，请勿跨平台复制 `node_modules`。不需要安装 Axure 或配置模型账号。
+
+## 2. 安装和启动
 
 ```sh
 node scripts/setup.mjs
+npm start
 ```
 
-成功时显示“安装完成”。它执行锁定版本的依赖安装，使用本机对应的 Electron，下载缓存和临时目录均在项目 `.local` 内，不安装用户级 Skill/MCP，也不修改用户级客户端配置。npm 的 Unix/Windows 安装布局不同，脚本会定位 npm 的 JavaScript 入口。[npm 目录规范](https://docs.npmjs.com/cli/v11/configuring-npm/folders/)
+首次安装需要联网下载依赖和 Electron。安装脚本按锁文件执行 `npm ci`，会重建当前仓库的 `node_modules`。npm、Electron 缓存和临时目录分别在 `.local/npm-cache/`、`.local/electron-cache/` 和 `.local/tmp/`。脚本不安装全局工具，也不会替你改写 AI 客户端配置。
 
-## 3. 打开开发版
+看到「安装完成」后，`npm start` 启动原搭桌面窗口。也可以直接执行 `node scripts/start-desktop.mjs`。如果 PowerShell 拦截了 npm 的脚本入口，可使用 `npm.cmd start`。关闭原搭后，终端会返回命令提示符。
 
-仍在 **终端** 执行：
+**首次检查**　在「文件 → 打开原搭工程」选择 `samples/yuanda/周末放映室.yuanda`，先「另存为」到自己的目录。修改一段文字，按 Mac 的 `⌘S` 或 Windows 的 `Ctrl+S`，关闭并重开，检查文字仍在。点「预览」体验交互，再用「导出 → 可交互 HTML」生成独立网页。预览内的选座不会更改工程的设计初值。
+
+## 3. 选择检查范围
+
+先退出开发窗口。以下命令按需执行，桌面和导出回归需要可运行 Electron 的桌面环境。
+
+| 目的 | 在仓库根目录运行 |
+| --- | --- |
+| 模型、文档和本地接口 | `npm test` |
+| 只检查路径、缓存、npm 入口和跨平台资源布局 | `node --test tests/platform-paths.test.mjs` |
+| 实际桌面、保存和文件操作 | `npm run test:desktop` |
+| 主进程与标准 MCP 联调 | `npm run test:mcp-desktop` |
+| HTML 导出与运行 | `npm run test:export` |
+| 数据列表跨页保留、合计与编辑 | `node scripts/test-repeater-retention.mjs` 和 `node scripts/test-row-aggregate-runtime.mjs` |
+| 按序运行全部检查 | `npm run test:all` |
+
+全量检查包含重新生成部分演示文件的步骤。请先将个人工程另存到示例目录以外，完成后检查 `git status`。检查按组运行，遇到首个失败停止。完整运行报告在 `.local/release-audit/full-verification-<版本>.json`，最新别名为 `full-verification.json`。定位失败后可以单独重跑对应脚本。以下命令从数据列表跨页检查继续运行。
 
 ```sh
-node scripts/start-desktop.mjs
+node scripts/test-all.mjs --from=repeater-retention
 ```
 
-预期出现原搭桌面窗口；之后可以在该窗口编辑。日志、恢复和本地元件库保存在项目 `.local` 中。关闭原搭后，终端返回命令提示符。
+续跑报告的范围为 `partial-from-…`，只包含起始组及后续组。路径测试不能证明原生窗口、系统输入法或触控板可用，分组通过也不能推断整套回归已通过。
 
-macOS 的 Electron 可执行文件位于 `Electron.app/Contents/MacOS/Electron`，成品源码资源位于 `.app/Contents/Resources/app`。统一路径模块已处理这些差异。[Electron 应用打包规范](https://www.electronjs.org/docs/latest/tutorial/application-distribution)
+## 4. 生成可双击的开发包
 
-## 4. 在 Mac 上运行自测
+在目标系统上执行 `npm run build` 或 `node scripts/build-desktop.mjs`。当前打包入口支持 macOS 和 Windows。构建先写临时目录，再生成 `dist/原搭-0.2.0-preview.13/`。如目标目录已存在，脚本会停止。先关闭旧应用，备份工程，给旧版目录改名，再重新构建。
 
-在 **终端** 执行：
+| 目录或文件 | 用途 |
+| --- | --- |
+| `原搭.app` 或 `原搭.exe` 及运行时文件 | 从访达或文件资源管理器启动 |
+| `projects/` | 可编辑演示和新工程的默认目录 |
+| `exports/` | 自带演示及导出文件的默认目录 |
+| `data/` | 按需生成，含恢复、预览、库、会话和本地连接信息 |
+| `Agent-MCP配置.json`、`Agent-Codex配置.toml` | 依赖当前便携目录的客户端配置示例 |
+| `先读我.txt`、`BUILD-INFO.json` | 使用说明、版本、架构和构建信息 |
 
-```sh
-node scripts/test-all.mjs
-```
+**保留整个版本目录并确保可写。** Mac 数据写在 `原搭.app` 旁边，单独把应用拖入 `/Applications` 会改变数据位置。Windows 也需要保留 `.exe` 旁的运行时文件。工程、库和恢复记录的具体位置见[文件说明](文件说明.md)。
 
-它按组执行数据模型、编辑器、HTML 和 Agent 的测试，结束后在 `.local/release-audit` 写入对应版本的报告。每组桌面测试使用自己的隔离目录。运行期间不要修改源码，否则“源码未变化”的审计会如实失败。
-
-只检查路径与开发入口，可以运行：
-
-```sh
-node --test tests/platform-paths.test.mjs
-```
-
-路径单测通过只代表路径规则正确，不能替代 Mac 上的真实桌面测试。临时文件同时设置 `TMPDIR`、`TMP` 和 `TEMP`，因为非 Windows 平台优先读取 `TMPDIR`。[Node.js 临时目录规则](https://nodejs.org/api/os.html#ostmpdir)
-
-## 5. 在这台 Mac 上生成可双击的开发包
-
-先关闭正在进行的自测，再在 **终端** 执行：
-
-```sh
-node scripts/build-desktop.mjs
-```
-
-成功后在 **访达** 打开项目 `dist` 文件夹，再打开对应版本目录，双击 `原搭.app`。请保留整个版本文件夹：
-
-```text
-dist/原搭-版本号/
-  原搭.app/                  应用本身
-  projects/                  可编辑演示与自己的工程
-  exports/                   导出文件
-  data/                      运行后生成的恢复、日志、Agent连接
-  Agent-MCP配置.json
-  Agent-Codex配置.toml
-  BUILD-INFO.json
-  先读我.txt
-```
-
-这是放在可写开发目录内使用的便携开发包。数据写在 `.app` 旁，不写进应用签名包内部。**暂时不要单独把 `.app` 拖到 `/Applications`**。构建脚本会拒绝覆盖已有版本目录；需要重复构建时，先保存并关闭旧版，把旧版本文件夹改名保留，或修改项目版本后再构建。
-
-本机成品检查：
+从源码仓库对刚构建的开发包运行以下检查。
 
 ```sh
 node scripts/test-desktop.mjs --portable
@@ -95,34 +80,26 @@ node scripts/test-agent-mcp-desktop.mjs --portable
 node scripts/verify-release.mjs
 ```
 
-Mac 构建会更新主程序及 Helper 的品牌信息，并使用系统 `plutil`、`codesign` 生成及验证本机临时签名。这个签名**不等于 Developer ID 签名，不含 Apple 公证**，也不是已验证可向其他 Mac 用户分发的正式安装包。面向他人分发时还需要在 Mac 上建立 Developer ID 签名、公证和发行验证流程；不要用关闭系统安全功能代替这些工作。[Electron 签名与公证说明](https://www.electronjs.org/docs/latest/tutorial/code-signing)
+`verify-release.mjs` 对照当前源码和成品中的应用文件、随包脚本、说明及依赖。Mac 另检查本机签名完整性，Windows 比较运行程序字节。报告写到 `.local/release-audit/<版本>.json`。修改已打包的源码或文档后需要重新构建才能验证新内容。
 
-## 6. 在新电脑连接 Agent
+Mac 构建通过系统 `plutil` 和 `codesign` 处理应用及 Helper，使用本机临时签名。**未做 Developer ID 分发签名和 Apple 公证。** 请勿通过关闭系统保护来运行来源不明的应用。
 
-先打开这台 Mac 上的原搭，再从原搭的 Agent 面板复制本机生成的连接配置。开发版命令指向本机 Electron，成品版命令指向本机 `.app` 内的可执行文件；配置只应放进当前项目的 `.codex/config.toml`。
+## 5. 可选的 MCP 接入
 
-不要复用旧电脑的绝对路径、`connection.json` 或令牌。移动整个版本文件夹后，也要从正在打开的原搭重新复制连接说明。客户端成功读取配置、发现工具和实际编辑成功是不同阶段，以工具列表和一次实际操作的结果为准。
+在当前原搭窗口的「Agent 工作台」按客户端选择「复制 Codex 配置 (TOML)」或「复制 MCP 配置 (JSON)」。配置留在本机。客户端重载配置后，用「复制首次只读提问」核对工程和选区。移动开发包或更换电脑后，重新取得配置。旧的绝对路径、`connection.json` 和令牌都不应复用或公开。
 
-## 平台入口的历史验证及剩余工作
+先调用 `yuanda_get_state` 和 `yuanda_get_schema` 确认项目及能力，再对样本副本做一次预检、提交、撤销。对话在客户端中进行。具体流程见 [Agent 接入](Agent接入.md)和[对话示例](Codex原型对话.md)。
 
-preview.9 平台入口开发期间在 Windows 实际完成以下检查，当前发行结果另见 [发布记录](RELEASE_NOTES.md)：
+## 6. 已验证范围和平台差异
 
-- 8 条路径/缓存/npm 定位/资源复制与 plist 更新单元检查通过，其中 Mac 目录复制使用模拟文件树，未执行 Mac 程序。
-- 源码桌面启动、文件往返与导出 19 项通过；标准 MCP 与桌面联调 13 项通过。
-- 样式 UI 的 13 项行为检查通过、无控制台错误；该次总报告因并行开发期间源文件变化而未通过来源冻结审计，不能作为正式全量通过记录。正式版本的完整结果以该版本的交付验证文档为准。
+当前开发版本为 `0.2.0-preview.13`。以下两份历史记录仅对应 preview.11 的不同提交，均不计入 preview.13 的重新验证。新版本的范围见[发布记录](RELEASE_NOTES.md)。
 
-必须在 Mac 实机验证的内容仍包括：Electron 下载安装、原生启动、窗口和菜单行为、Command 快捷键与中文输入、字体与高分屏、系统剪贴板/图片拖入、文件对话框、保存重开、HTML/RP 导出、Agent stdio 联调以及 `.app` 打包/签名校验。preview.10 的页面目录树支持 Cmd 加方向键，但对应 Mac 真机操作也待验证。现有部分菜单仍按 Windows 键位显示，原生 macOS 菜单、Finder 文件关联和安装到 `/Applications` 的数据位置尚未专门适配。没有将 Windows 上的路径模拟检查宣称为 Mac 实机验收。
+2026 年 12 月 16 日的 Mac 验收对应提交 `201bcdb`、契约修订 19。测试环境为 macOS 27.2、Apple Silicon、Node 24.24.0、Electron 44.7.2。
 
-## 相关文件
+- Mac 已实际启动并验证本地签名开发包。验证涉及中文组合输入后立即保存、退出重开、系统剪贴板、撤销重做、另存取消、失败保护、MCP 接力和独立 HTML。原生拼音选词、访达拖入和实体触控板另有早期同功能版本的实机记录。三份工程的离线全流程使用 Chromium 核对，Safari 只抽测了部分操作。
+- 该次 Mac 验收通过 460 项单元测试、成品桌面 19 项和成品 MCP 20 项。全量 `test:all` 当时在离屏样式测试中断，修复后重跑了相关专项。这个记录不代表整套入口连续通过。
+- Windows preview.11 的范围见[历史验证摘要](verification-preview.11.json)。当时的 Mac 验收复查了旧工程、模型与接口，没有在 Windows 桌面重新执行。Intel Mac、跨机器分发和任意 RP 往返均未覆盖。preview.13 的菜单和工具提示已采用 ⌘ 键名，常用的 Mac 键位见[试玩指南](试玩指南.md#常用快捷键)。
 
-| 文件 | 用途 |
-| --- | --- |
-| `app/platform-paths.mjs` | 三个平台的 Electron/成品路径，以及 Mac 便携数据根目录 |
-| `app/main.mjs` | 使用真实 Electron 执行路径生成 MCP 配置，选择便携数据根目录 |
-| `scripts/platform-runtime.mjs` | npm 定位、项目缓存环境、隔离运行时复制、plist 字符串更新 |
-| `scripts/setup.mjs` | 项目内安装依赖 |
-| `scripts/start-desktop.mjs` | 启动本机开发版 |
-| `scripts/build-desktop.mjs` | Windows 便携包和 Mac 本机开发 `.app` 打包 |
-| `scripts/test-all.mjs`、`scripts/test-*.mjs` | 使用同一平台路径规则的自动检查 |
-| `scripts/verify-release.mjs` | 成品源码逐文件比对；Mac 另核验本机签名完整性 |
-| `tests/platform-paths.test.mjs` | 路径与开发入口单元检查 |
+## 开发入口
+
+`app/platform-paths.mjs` 负责运行程序、应用资源和便携数据路径。`scripts/platform-runtime.mjs` 负责 npm 定位、本地缓存和测试运行时复制。`app/main.mjs` 负责窗口、当前工程和本机连接。`app/atomic-write.mjs` 负责安全替换文件。排查编辑、模板和导出问题时，继续阅读[开发交接](CONTINUE_DEVELOPMENT.md)。

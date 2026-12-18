@@ -16,6 +16,10 @@ if(!process.versions.electron){
   try{
     const {DocumentEngine,createBlankProject,makeNode}=await import('../app/core/document.mjs'),project=createBlankProject('交互编辑器');project.pages[0].id='authoring-page';
     project.pages[0].nodes=[makeNode('button',{id:'trigger',text:'交互按钮',x:50,y:60,interactions:[{event:'click',name:'运行',actions:[{type:'setText',targetId:'label',value:'完成'}]}]}),makeNode('text',{id:'label',text:'待运行',x:250,y:60}),makeNode('input',{id:'entry',x:50,y:160})];
+    const series = makeNode('repeater',{id:'series',name:'数据列表',x:600,y:380});
+    series.repeater.columns = ['first','second'].map(key=>({key,label:key,type:'string'}));
+    series.repeater.rows = [];
+    project.pages[0].nodes.push(series);
     const engine=new DocumentEngine(project);engine.apply([{type:'addAdaptiveView',pageId:'authoring-page',view:{id:'phone',name:'手机',minWidth:0,width:390,height:844}}]);
     let selection={pageId:'authoring-page',nodeIds:[]};
     const getState=()=>({project:engine.getSnapshot(),revision:engine.revision,canUndo:engine.canUndo,canRedo:engine.canRedo,dirty:true,selection,agent:{enabled:false}}),emit=()=>{const state=getState();win.webContents.send('yuanda:state',state);return state;};
@@ -50,6 +54,35 @@ if(!process.versions.electron){
       await button('添加动作',`document.querySelector('${rootSelector}')`);await select('dialog[open] [aria-label="动作"]','setText');await click('dialog[open] .expression-value');await select('.expression-dialog[open] [aria-label="取值方式"]','event');
       const names=await js(`Array.from(document.querySelector('.expression-dialog[open] [aria-label="事件字段"]').options,o=>o.value)`),{INTERACTION_EVENT_PROPERTIES}=await import('../app/core/interaction-model.mjs');assert.deepEqual(names,INTERACTION_EVENT_PROPERTIES);
       await select('.expression-dialog[open] [aria-label="事件字段"]','previousValue');await button('取消',`document.querySelector('.expression-dialog[open]')`);await button('取消',`document.querySelector('dialog[open]')`);
+    });
+    await check('decimal-validation-is-editable',async()=>{
+      await button('添加动作',`document.querySelector('${rootSelector}')`);
+      await select('dialog[open] [aria-label="动作"]','setText');
+      await click('dialog[open] .expression-value');
+      const dialog = '.expression-dialog[open]', picker = dialog + ' [aria-label="取值方式"]';
+      assert.ok(await js(`document.querySelector('${picker} option[value="validDecimal"]') !== null`));
+      await select(picker,'validDecimal');
+      const labels = await js(`Array.from(document.querySelectorAll('${dialog} .expression-field > span'), n => n.textContent)`);
+      assert.deepEqual(labels, ['待校验的值', '最多小数位', '最小值']);
+      await select(picker,'decimalSubtract');
+      assert.deepEqual(await js(`Array.from(document.querySelectorAll('${dialog} .expression-field > span'), n => n.textContent)`),['被减数','减数']);
+      await button('使用此设置',`document.querySelector('${dialog}')`);
+      await button('取消',`document.querySelector('dialog[open]')`);
+    });
+    await check('editable-total-column',async()=>{
+      await button('添加动作',`document.querySelector('${rootSelector}')`);
+      await select('dialog[open] [aria-label="动作"]','setText');
+      await click('dialog[open] .expression-value');
+      const dialog = '.expression-dialog[open]';
+      await select(dialog+' [aria-label="取值方式"]','sumRows');
+      await select(dialog+' [aria-label="求和列"]','second');
+      await button('使用此设置',`document.querySelector('${dialog}')`);
+      assert.match(await js("document.querySelector('dialog[open] .expression-value').textContent"),/second/);
+      await click('dialog[open] .expression-value');
+      await select(dialog+' [aria-label="取值方式"]','anyRow');
+      assert.match(await js("document.querySelector('.expression-dialog[open]').textContent"),/行条件/);
+      await button('取消',`document.querySelector('${dialog}')`);
+      await button('取消',`document.querySelector('dialog[open]')`);
     });
     await check('page-events-and-settings-survive-project-reload',async()=>{
       await selectNode([]);await select(field('触发事件'),'variableChange');await click('.interaction-event-settings input');await wait(()=>engine.getSnapshot().pages[0].eventSettings.variableChange.enabled===false,'page event disabled');

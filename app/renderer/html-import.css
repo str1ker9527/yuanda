@@ -1,0 +1,16 @@
+#html-import{width:min(810px,92vw);max-width:none;max-height:90vh;padding:24px;border:1px solid var(--border-strong);border-radius:14px;background:var(--surface);color:var(--text);font-size:13px}
+#html-import h2{font-size:20px;font-weight:600;margin:0}
+#html-import p{margin:9px 0 16px;color:var(--text-secondary);line-height:1.65}
+.html-import-body{display:grid;grid-template-columns:270px minmax(0,1fr);gap:22px}
+.html-import-details{min-width:0;overflow-wrap:anywhere}
+#html-import label{display:block;font-weight:600}
+#html-import-file{margin-top:10px;width:100%;font-size:12px}
+#html-import-file::file-selector-button{padding:7px 10px;border:1px solid var(--border-strong);background:var(--surface-subtle);color:var(--text);cursor:pointer;border-radius:6px}
+#html-import-status{font-size:14px;line-height:1.6}
+#html-import-notes{font-size:12px;line-height:1.65;padding-left:17px;max-height:142px;overflow:auto}
+#html-import-preview{background:var(--surface-subtle);border:1px solid var(--border);border-radius:8px;height:clamp(280px,49vh,490px);padding:12px;overflow:auto;color:var(--text-secondary);text-align:center;align-content:safe center}
+#html-import-preview>div{position:relative;margin:auto;background:white;color:#191919;text-align:left;box-shadow:0 2px 8px #161e2910}
+#html-import-preview span{position:absolute;display:flex;align-items:center;white-space:pre-wrap;overflow-wrap:anywhere;overflow:hidden}
+#html-import-preview .html-import-button{background:#191919;color:white;justify-content:center;border-radius:4px}
+#html-import-preview :is(.html-import-input,.html-import-textarea){border:1px solid #d1d5db;color:#646b77;border-radius:4px;padding:0 10px}
+#html-import footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}

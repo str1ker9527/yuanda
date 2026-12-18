@@ -1,8 +1,14 @@
+import { checkTarget } from './core/selection-assistant.mjs';
+import { rewrite } from './selection-assistant.mjs';
+import { readScreenshot } from './screenshot.mjs';
 import { app, BrowserWindow, ipcMain, dialog, shell, session, clipboard, ClipboardItem } from 'electron';
-import { mkdir, readFile, writeFile, rename, open, copyFile, unlink } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, open, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { createClickThrough } from './core/starter.mjs';
+import { randomUUID } from 'node:crypto';
+import { checkDestination, digest, restoreSession } from './project-recovery.mjs';
+import { atomicWrite } from './atomic-write.mjs';
 import { DocumentEngine, createDemoProject, createBlankProject, validateProject } from './core/document.mjs';
 import { exportHtml } from './core/html-export.mjs';
 import { exportRp } from './core/rp-export.mjs';
@@ -45,36 +51,28 @@ else {
   let window, server, quitting = false, closePending = false, closeApproved = false, ioBusy = false, agentFilePending = false, discardOnClose = false;
   let filePath = null, savedDigest = '', selection = { pageId: null, nodeIds: [] }, agentSelectionRevision = 0;
   let agent = { enabled: false, port: null, connectionFile, cliPath: path.join(sourceRoot, 'scripts/yuanda-agent.mjs'), requests: 0, lastActivity: null, capabilities: ['save','export','selection','validate'], mcp: { command: process.execPath, args: [path.join(sourceRoot,'scripts/yuanda-mcp.mjs'),'--connection',connectionFile], env: { ELECTRON_RUN_AS_NODE: '1' } } };
-  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-  let initialProject=agentSmoke ? createBlankProject('Agent 集成验收') : createDemoProject();
-  if (portable && !hiddenSmoke) {
-    try { initialProject=JSON.parse(await readFile(path.join(projectsDir,'原搭-图片与跳转演示.yuanda'),'utf8'));validateProject(initialProject); }
-    catch { log('using built-in editable demo');initialProject=createDemoProject(); }
-  }
+  let conflictPath = null, recoveryNotice, recoveryWritable = true;
+  // Script-mode desktop probes supply their own initial fixtures. Normal source
+  // and portable launches share a blank canvas until a recovery is available.
+  const standalone = !hiddenSmoke && (portable || path.resolve(app.getAppPath()) === sourceRoot);
+  const initialProject = agentSmoke ? createBlankProject('Agent 集成验收')
+    : standalone ? createBlankProject() : createDemoProject();
+  let fresh = false;
   const engine = new DocumentEngine(initialProject);
   const libraries = new LibraryStore(path.join(runtime, 'libraries'));
   const images = new ImageInputService({ decode: createChromiumImageDecoder({ BrowserWindow, session }), clipboard, ClipboardItem });
   savedDigest = digest(engine.getSnapshot());
   const recoveryFile = path.join(runtime, 'recovery.json');
   if (!hiddenSmoke) {
-    try {
-      const recovery = JSON.parse(await readFile(recoveryFile, 'utf8'));
-      validateProject(recovery.project); engine.replace(recovery.project);
-      filePath = typeof recovery.filePath === 'string' ? recovery.filePath : null;
-      savedDigest = typeof recovery.savedDigest === 'string' ? recovery.savedDigest : '';
-      // A clean old-format recovery stays clean after adding schema defaults.
-      if (savedDigest === digest(recovery.project)) savedDigest = digest(engine.getSnapshot());
-    } catch (error) { if (error.code !== 'ENOENT') await writeFile(path.join(runtime, 'recovery-error.txt'), `恢复文件未载入：${error.message}\n`); }
+    const restored = await restoreSession(recoveryFile, engine);
+    fresh = standalone && restored.fresh;
+    recoveryWritable = restored.writable;
+    recoveryNotice = restored.notice;
+    filePath = restored.filePath;
+    conflictPath = restored.conflictPath ?? null;
+    savedDigest = restored.savedDigest;
   }
   let recoveryTimer, recoveryQueue = Promise.resolve();
-  async function atomicWrite(destination, content, backup = false) {
-    await mkdir(path.dirname(destination), { recursive: true });
-    const temporary = `${destination}.${randomUUID()}.tmp`;
-    const handle = await open(temporary, 'wx');
-    try { await handle.writeFile(content, 'utf8'); await handle.sync(); } finally { await handle.close(); }
-    if (backup) await copyFile(destination, `${destination}.bak`).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    await rename(temporary, destination);
-  }
   const getState = () => {
     const project = engine.getSnapshot(), selectedPage = project.pages.find(page => page.id === selection.pageId);
     // A folder deletion may remove the selected canvas. Agents must never receive stale page/node IDs.
@@ -82,10 +80,11 @@ else {
       ? { pageId: selectedPage.id, nodeIds: selection.nodeIds.filter(id => selectedPage.nodes.some(node => node.id === id)) }
       : { pageId: selection.pageId === null ? null : getOrderedPages(project)[0]?.id ?? null, nodeIds: [] };
     selection = currentSelection;
-    return { project, revision: engine.revision, canUndo: engine.canUndo, canRedo: engine.canRedo, filePath, dirty: digest(project) !== savedDigest, selection: currentSelection, agentSelectionRevision, agent: { ...agent }, appVersion: app.getVersion() };
+    return { project, revision: engine.revision, canUndo: engine.canUndo, canRedo: engine.canRedo, filePath, dirty: !!conflictPath || digest(project) !== savedDigest, selection: currentSelection, agentSelectionRevision, agent: { ...agent }, appVersion: app.getVersion() };
   };
   function persist() {
-    const value = JSON.stringify({ project: engine.getSnapshot(), filePath, savedDigest });
+    if (!recoveryWritable) return recoveryQueue;
+    const value = JSON.stringify({ project: engine.getSnapshot(), filePath: filePath || conflictPath, savedDigest });
     recoveryQueue = recoveryQueue.then(() => atomicWrite(recoveryFile, value)).catch(error => writeFile(path.join(runtime, 'save-error.txt'), error.message).catch(() => {}));
     return recoveryQueue;
   }
@@ -94,7 +93,11 @@ else {
     if (persistDocument) { clearTimeout(recoveryTimer); recoveryTimer = setTimeout(persist, 300); }
   }
   function editable() { if (ioBusy || quitting) { const error = new Error('正在处理文件窗口，请完成后再编辑'); error.code = 'BUSY'; throw error; } }
-  function command(body) { editable(); engine.apply(body.commands, { expectedRevision: body.expectedRevision, label: body.label || '编辑' }); broadcast(); return getState(); }
+  let assistantRequest;
+  function command(body) {
+    editable();
+    if(body.selectionTarget) checkTarget(getState(),body.selectionTarget);
+    engine.apply(body.commands, { expectedRevision: body.expectedRevision, label: body.label || '编辑' }); broadcast(); return getState(); }
   function undo() { editable(); engine.undo(); broadcast(); return getState(); }
   function redo() { editable(); engine.redo(); broadcast(); return getState(); }
   function safeName() { return engine.getSnapshot().name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 100) || '原搭项目'; }
@@ -110,11 +113,27 @@ else {
       return await action(engine.getSnapshot());
     } finally { ioBusy = false; agentFilePending = false; }
   }
+  async function writeProject(target, project) {
+    try {
+      await checkDestination(target, filePath, savedDigest, conflictPath);
+    } catch (error) {
+      if (error.code === 'FILE_CONFLICT') {
+        conflictPath ||= filePath;
+        broadcast();
+      }
+      throw error;
+    }
+    await atomicWrite(target, JSON.stringify(project, null, 2), true);
+  }
   async function agentSave(body) {
     return agentFileAction(body, async project => {
       let target=filePath;
+      if (!target && conflictPath && body.name===undefined) {
+        throw Object.assign(Error('原工程已变化，请指定新名称另存恢复副本。'),{code:'FILE_CONFLICT'});
+      }
       if (body.name !== undefined || !target) target=await writeAgentArtifact(projectsDir,body.name ?? safeName(),'yuanda',JSON.stringify(project,null,2));
-      else await atomicWrite(target,JSON.stringify(project,null,2),true);
+      else await writeProject(target,project);
+      conflictPath=null;
       filePath=target;savedDigest=digest(project);broadcast();
       return {ok:true,path:target,revision:engine.revision,format:'yuanda',dirty:false};
     });
@@ -144,13 +163,14 @@ else {
     let target = filePath;
     if (as || !target) {
       await mkdir(projectsDir, { recursive: true });
-      const result = await dialog.showSaveDialog(window, { title: '保存原搭项目', defaultPath: target || path.join(projectsDir, `${safeName()}.yuanda`), filters: [{ name: '原搭可编辑项目', extensions: ['yuanda'] }] });
+      const result = await dialog.showSaveDialog(window, { title: '保存原搭项目', defaultPath: conflictPath ? path.join(projectsDir, `${safeName()}-恢复副本.yuanda`) : target || path.join(projectsDir, `${safeName()}.yuanda`), filters: [{ name: '原搭可编辑项目', extensions: ['yuanda'] }] });
       if (result.canceled) return null;
       target = result.filePath;
       if (path.extname(target).toLowerCase() !== '.yuanda') target += '.yuanda';
     }
     const project = engine.getSnapshot();
-    await atomicWrite(target, JSON.stringify(project, null, 2), true);
+    await writeProject(target, project);
+    conflictPath = null;
     filePath = target; savedDigest = digest(project); broadcast(); return getState();
   }
   async function mayDiscard(closing = false) {
@@ -161,7 +181,24 @@ else {
     return response === 0 ? !!(await save()) : true;
   }
   const api = {
-    getState, command, undo, redo,
+    async suggestText({requestId,target,instruction}) {
+      if(assistantRequest) throw Error('请等待上次改写完成。');
+      const current=checkTarget(getState(),target);
+      const controller=new AbortController();
+      assistantRequest={requestId,controller};
+      try {
+        const text=await rewrite(current.text,instruction,controller.signal);
+        checkTarget(getState(),current);
+        return text;
+      } finally { if(assistantRequest?.controller===controller) assistantRequest=null; }
+    },
+    cancelSuggestion(requestId) {
+      if(assistantRequest&&assistantRequest.requestId===requestId) {
+        assistantRequest.controller.abort();
+        assistantRequest=null;
+      }
+    },
+    getState: () => ({ ...getState(), recoveryNotice, showStart:fresh && !filePath && !engine.revision }), command, undo, redo,
     libraryList: () => libraries.list(),
     libraryCreate: options => libraries.create(options),
     libraryEdit: body => libraries.edit(body),
@@ -189,14 +226,35 @@ else {
       previewEngine.apply(body.commands, {label:'检查指令'});
       return {valid:true,revision:engine.revision,count:body.commands.length};
     },
-    async newProject() { if (!await mayDiscard()) return null; engine.replace(createBlankProject()); filePath = null; savedDigest = digest(engine.getSnapshot()); selection = { pageId: null, nodeIds: [] }; broadcast(); return getState(); },
+    async newProject(kind = 'blank') {
+      if (!['blank','pair','cinema'].includes(kind)) throw Error('未知起始模板');
+      let next;
+      if (kind === 'cinema') {
+        const handle = await open(path.join(projectsDir,'周末放映室.yuanda'),'r');
+        try {
+          if ((await handle.stat()).size > 40 * 1024 * 1024) throw Error('示例文件过大');
+          next = JSON.parse(await handle.readFile('utf8'));
+          validateProject(next);
+          next.id = randomUUID();
+          next.name = '周末放映室 · 我的副本';
+        } finally { await handle.close(); }
+      } else next = kind === 'pair' ? createClickThrough() : createBlankProject();
+      if (!await mayDiscard()) return null;
+      engine.replace(next);
+      conflictPath = null;
+      filePath = null;
+      savedDigest = digest(engine.getSnapshot());
+      selection = { pageId:null,nodeIds:[] };
+      broadcast();
+      return getState();
+    },
     async openProject() {
       if (!await mayDiscard()) return null;
       const result = await dialog.showOpenDialog(window, { title: '打开原搭项目', defaultPath: projectsDir, filters: [{ name: '原搭项目', extensions: ['yuanda'] }], properties: ['openFile'] });
       if (result.canceled) return null;
       const handle = await open(result.filePaths[0], 'r');
       let project; try { if ((await handle.stat()).size > 40 * 1024 * 1024) throw new Error('项目大于 40 MiB，暂不支持打开'); project = JSON.parse(await handle.readFile('utf8')); } finally { await handle.close(); }
-      engine.replace(project); filePath = result.filePaths[0]; savedDigest = digest(engine.getSnapshot()); selection = { pageId: null, nodeIds: [] }; broadcast(); return getState();
+      engine.replace(project); conflictPath = null; filePath = result.filePaths[0]; savedDigest = digest(engine.getSnapshot()); selection = { pageId: null, nodeIds: [] }; broadcast(); return getState();
     },
     saveProject: () => save(), saveProjectAs: () => save(true),
     async exportHtml() {
@@ -225,6 +283,7 @@ else {
       await atomicWrite(target,result.data,true);
       return {ok:true,path:target,status:result.status,warnings:result.warnings,message:`已导出：${target}\n\n这是基础兼容 RP。请继续保存原搭工程以保留全部编辑数据。`};
     },
+    readScreenshot: () => readScreenshot({window,dialog,images}),
     async importImage(context) {
       const origin = imageContext(context, true);
       const result = await dialog.showOpenDialog(window, { title: '插入图片', properties: ['openFile'], filters: [{ name: '图片（最大 4 MiB；SVG 转为 PNG）', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] }] });
@@ -251,7 +310,7 @@ else {
   };
   for (const [name, fn] of Object.entries(api)) ipcMain.handle(`yuanda:${name}`, async (event, ...args) => {
     if (event.sender !== window?.webContents || event.senderFrame !== window?.webContents.mainFrame) return { ok: false, error: { message: '无效窗口', code: 'FORBIDDEN' } };
-    const exclusive = ['newProject','openProject','saveProject','saveProjectAs','exportHtml','exportRp','importImage','importDroppedImages','markInternalClipboard','readPasteSource','writeClipboardImage','libraryCreate','libraryEdit','libraryRemove','libraryLoad','librarySaveSelection','libraryExport'].includes(name);
+    const exclusive = ['newProject','openProject','saveProject','saveProjectAs','exportHtml','exportRp','importImage','readScreenshot','importDroppedImages','markInternalClipboard','readPasteSource','writeClipboardImage','libraryCreate','libraryEdit','libraryRemove','libraryLoad','librarySaveSelection','libraryExport'].includes(name);
     if (exclusive && (ioBusy || agentFilePending || closePending || quitting)) return { ok: false, error: { message: '请先完成当前文件窗口或关闭窗口中的操作', code: 'BUSY' } };
     try { if (exclusive) ioBusy = true; return { ok: true, value: await fn(...args) }; }
     catch (error) { return { ok: false, error: { message: error.message, code: error.code || 'APP_ERROR' } }; }
@@ -284,7 +343,7 @@ else {
       quitting = true;
       if (!await mayDiscard(true)) return;
       clearTimeout(recoveryTimer);
-      if (discardOnClose) { await recoveryQueue; await unlink(recoveryFile).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+      if (discardOnClose && recoveryWritable) { await recoveryQueue; await unlink(recoveryFile).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
       else await persist();
       await server?.close(); server = null; closeApproved = true; app.quit();
     })().catch(async error => {
@@ -293,7 +352,7 @@ else {
     }).finally(() => { quitting = false; closePending = false; });
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => { if (server) { try { unlinkSync(connectionFile); } catch {} } });
+  app.on('will-quit', () => { assistantRequest?.controller.abort(); if (server) { try { unlinkSync(connectionFile); } catch {} } });
   await window.loadFile(path.join(appDir, 'renderer/index.html'));
   log('editor-loaded');
   if (agentSmoke) {

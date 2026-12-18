@@ -241,7 +241,7 @@
     const layerList = $('#layer-list'); const root = node('div', 'workspace-section'); root.id = 'overview-tools';
     const search = node('input', 'workspace-search'); search.type = 'search'; search.placeholder = '搜索元件名称'; search.setAttribute('aria-label', '搜索概览');
     search.addEventListener('input', filterLayers);
-    root.append(search, row(btn('编组', groupSelection, 'Ctrl+G 编组'), btn('解组', ungroupSelection, 'Ctrl+Shift+G 解组')), row(btn('水平等距', () => distribute('x')), btn('垂直等距', () => distribute('y'))));
+    root.append(search, row(btn('编组', groupSelection, E.shortcutLabel('Ctrl+G 编组')), btn('解组', ungroupSelection, E.shortcutLabel('Ctrl+Shift+G 解组'))), row(btn('水平等距', () => distribute('x')), btn('垂直等距', () => distribute('y'))));
     layerList.before(root);
     const groups = node('div', 'workspace-groups'); groups.id = 'overview-groups'; layerList.before(groups);
   }

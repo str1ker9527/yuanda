@@ -10,6 +10,8 @@ await mkdir(temp,{recursive:true});
 const node=process.execPath,electron=electronExecutable(root);
 let tasks=[
  ['model-and-http',node,['--test','tests/*.test.mjs']],
+ ['sample-exports',node,['scripts/test-source-exports.mjs']],
+ ['cinema-project-and-preview',node,['scripts/capture-showcase.mjs']],
  ['mcp-desktop-and-files',node,['scripts/test-agent-mcp-desktop.mjs']],
  ['interaction-authoring',node,['scripts/test-interaction-authoring.mjs']],
  ['interaction-events-runtime',node,['scripts/test-interaction-events.mjs']],
@@ -39,6 +41,8 @@ let tasks=[
  ['advanced-authoring',node,['scripts/run-advanced-ui-regression.mjs']],
  ['hierarchy',node,['scripts/test-hierarchy-ui.mjs']],
  ['repeater-pages-and-import',node,['scripts/test-repeater-ui.mjs']],
+ ['repeater-retention',node,['scripts/test-repeater-retention.mjs']],
+ ['row-aggregates-and-input',node,['scripts/test-row-aggregate-runtime.mjs']],
  ['dynamic-panel-editor-and-runtime',node,['scripts/test-panel-ui.mjs']],
  ['dynamic-panel-boundaries',node,['scripts/test-panel-boundaries.mjs']],
  ['dynamic-panel-demo-generate',node,['scripts/generate-panel-demo.mjs']],
@@ -57,6 +61,11 @@ let tasks=[
  ['structure-demo-generate',node,['scripts/generate-structure-demo.mjs']],
  ['structure-demo',node,['scripts/test-structure-demo.mjs']],
  ['desktop-ipc-and-files',node,['scripts/test-desktop.mjs']],
+ ['project-recovery',node,['scripts/test-recovery-ui.mjs']],
+ ['assisted-editing-offline',node,['scripts/test-assisted-editing.mjs']],
+ ['fidelity-ui',node,['scripts/test-fidelity-ui.mjs']],
+ ['static-html-import',node,['scripts/test-html-import.mjs']],
+ ['missing-rules',node,['scripts/test-missing-rules.mjs']],
  ['cross-feature-project',node,['scripts/test-complex-project-integration.mjs']]
 ];
 const from=process.argv.find(value=>value.startsWith('--from='))?.slice(7);
@@ -67,12 +76,17 @@ for(const[name,executable,args]of tasks){
   const result=await new Promise(resolve=>{
     let output='';const child=spawn(executable,args,{cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,TEMP:temp,TMP: temp, TMPDIR: temp}});
     child.stdout.on('data',data=>output+=data.toString());child.stderr.on('data',data=>output+=data.toString());
-    const timer=setTimeout(()=>{child.kill();},150000);
+    let timedOut=false;
+    const timer=setTimeout(()=>{timedOut=true;child.kill();},150000);
     child.on('error',error=>{clearTimeout(timer);resolve({ok:false,error:error.message,output});});
-    child.on('close',code=>{clearTimeout(timer);resolve({ok:code===0,exitCode:code,output});});
+    child.on('close',(code,signal)=>{
+      clearTimeout(timer);
+      const error=timedOut?'超过 150 秒，检查系统休眠和子进程输出。':signal?'进程收到 '+signal:undefined;
+      resolve({ok:!timedOut && code===0,exitCode:code,signal,timedOut,error,output});
+    });
   });
   results.push({name,...result,elapsedMs:Date.now()-start});console.log(`${name}: ${result.ok?'通过':'未通过'}`);
-  if(!result.ok){console.error(result.output.slice(-12000));break;}
+  if(!result.ok){console.error(result.error || '退出码 '+result.exitCode);console.error(result.output.slice(-12000));break;}
 }
 const result={ok:results.length===tasks.length&&results.every(item=>item.ok),version,scope:from?`partial-from-${from}`:'full',checkedAt:new Date().toISOString(),results};
 const directory=path.join(root,'.local','release-audit');await mkdir(directory,{recursive:true});const output=path.join(directory,`${from?'partial':'full'}-verification-${version}${from?`-from-${from}`:''}.json`);await writeFile(output,JSON.stringify(result,null,2));if(!from)await writeFile(path.join(directory,'full-verification.json'),JSON.stringify(result,null,2));console.log(`验证记录：${output}`);if(!result.ok)process.exitCode=1;

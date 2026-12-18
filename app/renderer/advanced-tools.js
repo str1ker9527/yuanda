@@ -23,6 +23,12 @@
   function getTarget() { return selection().length === 1 ? selection()[0] : selection().length ? null : sourcePage(); }
   function patchTarget(target, patch, label) { const isPage=target.id===sourcePage().id;return command([{ type: isPage ? 'updatePage' : 'updateNode', pageId: sourcePage().id, ...(isPage ? {} : { nodeId: target.id }), patch }], label); }
   function targetOptions(predicate = () => true) { return sourcePage().nodes.filter(predicate).map(item => [item.id,item.name]); }
+  const numericRules = {
+    decimalSubtract: { name: '精确减法', labels: ['被减数','减数'], defaults: ['', ''] },
+    outsidePercent: { name: '偏差超过百分比', labels: ['待比较的值', '基准值', '阈值（%）'], defaults: ['', '', 0] },
+    isBlank: { name: '为空或空白', labels: ['待检查的值'], defaults: [''] },
+    validDecimal: { name: '小数校验', labels: ['待校验的值', '最多小数位', '最小值'], defaults: ['', 4, 0] }
+  };
   function describe(expression) {
     if (expression === null) return '始终成立';
     if (typeof expression !== 'object') return String(expression);
@@ -31,7 +37,27 @@
     if (expression.op === 'event') return `事件 · ${expression.name}`;
     if (expression.op === 'item') return `当前数据行 · ${expression.column}`;
     if (expression.op === 'row') return `当前行 · ${expression.property==='id'?'稳定编号':'是否标记'}`;
+    if (expression.op === 'anyRow') {
+      const name = sourcePage().nodes.find(item=>item.id===expression.repeaterId)?.name || '数据列表';
+      return `${name} · 存在符合条件的行（${describe(expression.where)}）`;
+    }
+    if (expression.op === 'sumRows') {
+      const list = sourcePage().nodes.find(item=>item.id===expression.repeaterId);
+      const label = list?.repeater.columns.find(c=>c.key===expression.column)?.label;
+      return `${list?.name || '数据列表'} · ${label || expression.column} 整列合计`;
+    }
     if (expression.op === 'repeater') return `${sourcePage().nodes.find(item=>item.id===expression.repeaterId)?.name||'数据列表'} · ${repeaterProperties.find(item=>item[0]===expression.property)?.[1]||expression.property}`;
+    if (expression.op === 'decimalSubtract') return `精确差额（${describe(expression.args[0])} − ${describe(expression.args[1])}）`;
+    if (expression.op === 'isBlank') return `${describe(expression.args[0])} 为空或空白`;
+    if (expression.op === 'outsidePercent') {
+      const [input, base, percent] = expression.args.map(describe);
+      return `${input} 相对 ${base} 的绝对偏差超过 ${percent}%（基准为零时判断是否非零）`;
+    }
+    if (expression.op === 'validDecimal') {
+      const [input, places, min] = expression.args.map(describe);
+      return `${input} ≥ ${min} 且小数最多 ${places} 位`;
+    }
+    if (expression.op === 'not') return `不满足（${describe(expression.args[0])}）`;
     const operators = {eq:'=',neq:'≠',gt:'>',gte:'≥',lt:'<',lte:'≤',and:'并且',or:'或者',not:'非',add:'+',sub:'−',mul:'×',div:'÷',concat:'连接',contains:'包含',length:'长度'};
     return `(${(expression.args||[]).map(describe).join(` ${operators[expression.op] || expression.op} `)})`;
   }
@@ -46,10 +72,13 @@
     const body = node('div'); let draft = clone(value ?? (options.condition ? {op:'eq',args:['','']} : ''));
     dialog.append(row(node('h2','',options.condition ? '设置条件' : '设置值或计算式'),btn('取消',()=>dialog.close())),body);
     const readLiteral = (input,type) => type === 'number' ? Number(input) : type === 'boolean' ? input === 'true' : input;
+    const sumColumns = id => sourcePage().nodes.find(item=>item.id===id)?.repeater?.columns.filter(c=>c.type!=='boolean') || [];
+    const sumRule = (id = sourcePage().nodes.find(item=>item.repeater)?.id || '') =>
+      ({op:'sumRows',repeaterId:id,column:sumColumns(id)[0]?.key || ''});
     const draw = () => {
       body.replaceChildren(); const kind = draft && typeof draft === 'object' ? draft.op : 'literal';
-      const kinds = [['literal','固定值'],['var','项目变量'],['node','读取元件'],['event','事件内容'],['item','当前数据行'],['row','行编号与标记'],['repeater','数据列表统计'],['eq','相等'],['neq','不相等'],['gt','大于'],['gte','大于或等于'],['lt','小于'],['lte','小于或等于'],['and','全部条件成立'],['or','任一条件成立'],['not','条件取反'],['add','加法'],['sub','减法'],['mul','乘法'],['div','除法'],['concat','连接文字'],['contains','包含文字'],['length','文字长度']];
-      body.append(field('取值方式',kind,next=>{ draft = next==='literal' ? '' : next==='var' ? {op:next,name:E.getState().project.variables[0]?.name||''} : next==='node' ? {op:next,nodeId:sourcePage().nodes[0]?.id||'',property:'text'} : next==='event' ? {op:next,name:'value'} : next==='item' ? {op:next,column:'name'} : next==='row'?{op:next,property:'marked'} : next==='repeater'?{op:next,repeaterId:sourcePage().nodes.find(item=>item.repeater)?.id||'',property:'currentPage'} : {op:next,args:next==='not'||next==='length'?['']:['','']}; draw(); },{options:kinds}));
+      const kinds = [['literal','固定值'],['var','项目变量'],['node','读取元件'],['event','事件内容'],['item','当前数据行'],['row','行编号与标记'],['repeater','数据列表统计'],['sumRows','整列求和'],['anyRow','存在符合条件的行'],['eq','相等'],['neq','不相等'],['gt','大于'],['gte','大于或等于'],['lt','小于'],['lte','小于或等于'],['and','全部条件成立'],['or','任一条件成立'],['not','条件取反'],['add','加法'],['sub','减法'],['mul','乘法'],['div','除法'],['concat','连接文字'],['contains','包含文字'],['length','文字长度'], ...Object.entries(numericRules).map(([id,rule]) => [id,rule.name])];
+      body.append(field('取值方式',kind,next=>{ draft = next==='literal' ? '' : next==='var' ? {op:next,name:E.getState().project.variables[0]?.name||''} : next==='node' ? {op:next,nodeId:sourcePage().nodes[0]?.id||'',property:'text'} : next==='event' ? {op:next,name:'value'} : next==='item' ? {op:next,column:'name'} : next==='row'?{op:next,property:'marked'} : next==='anyRow'?{op:next,repeaterId:sumRule().repeaterId,where:false}:next==='sumRows'?sumRule():next==='repeater'?{op:next,repeaterId:sourcePage().nodes.find(item=>item.repeater)?.id||'',property:'currentPage'} : {op:next,args:numericRules[next]?.defaults.slice() ?? (next==='not'||next==='length'?['']:['',''])}; draw(); },{options:kinds}));
       if (kind === 'literal') {
         let type = typeof draft; if (!['number','boolean'].includes(type)) type = 'string';
         body.append(field('数据类型',type,next=>{ draft = next==='number'?0:next==='boolean'?false:''; draw(); },{options:[['string','文字'],['number','数字'],['boolean','是 / 否']]}));
@@ -59,8 +88,18 @@
       else if (kind === 'event') body.append(field('事件字段',draft.name,name=>draft.name=name,{options:interactionModel.INTERACTION_EVENT_PROPERTIES.map(name=>[name,eventPropertyNames[name]||name])}));
       else if (kind === 'item') body.append(field('数据列名',draft.column,column=>draft.column=column));
       else if (kind === 'row') body.append(field('行信息',draft.property,property=>draft.property=property,{options:[['id','稳定行编号'],['marked','是否已标记']]}));
+      else if (kind === 'anyRow') {
+        body.append(field('数据列表',draft.repeaterId,id=>{draft.repeaterId=id;draw();},{options:targetOptions(item=>!!item.repeater)}),
+          expressionField('行条件',draft.where,where=>{draft.where=where;draw();},{condition:true}),
+          note('只要有一行满足条件就成立，包括筛选隐藏的行和其他分页。条件中可用“当前数据行”。'));
+      }
+      else if (kind === 'sumRows') {
+        body.append(field('数据列表',draft.repeaterId,id=>{draft=sumRule(id);draw();},{options:targetOptions(item=>!!item.repeater)}),
+          field('求和列',draft.column,column=>{draft.column=column;draw();},{options:sumColumns(draft.repeaterId).map(c=>[c.key,c.label||c.key])}),
+          note('统计全部数据行，不受筛选和分页影响。遇到空白或非数字时合计留空。'));
+      }
       else if (kind === 'repeater') body.append(field('数据列表',draft.repeaterId,repeaterId=>draft.repeaterId=repeaterId,{options:targetOptions(item=>!!item.repeater)}),field('统计项目',draft.property,property=>draft.property=property,{options:repeaterProperties}));
-      else for (let index=0;index<draft.args.length;index++) body.append(expressionField(`第 ${index+1} 个值`,draft.args[index],next=>{draft.args[index]=next;draw();}));
+      else for (let index=0;index<draft.args.length;index++) body.append(expressionField(numericRules[kind]?.labels[index] ?? `第 ${index+1} 个值`,draft.args[index],next=>{draft.args[index]=next;draw();}));
       body.append(note(`含义：${describe(draft)}`),row(btn('使用此设置',()=>{if(!sameRevision(openedRevision))return;apply(clone(draft));dialog.close();})));
     };
     document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); draw(); dialog.showModal();
@@ -158,8 +197,20 @@
           if ('where' in action) body.append(expressionField('符合条件的数据行',action.where,value=>{action.where=value;draw();},{condition:true}),btn('全部数据行',()=>{action.where=null;draw();}));
           if (action.type==='addRows'||action.type==='updateRows') for (const column of columns) {
             const values=action.type==='addRows'?action.rows[0].values:action.values;
-            if (!Object.hasOwn(values,column.key)) values[column.key]=column.type==='number'?0:column.type==='boolean'?false:'';
-            body.append(expressionField(`${column.label||column.key} 列`,values[column.key]??(column.type==='number'?0:column.type==='boolean'?false:''),value=>{values[column.key]=value;draw();}));
+            const initial = column.type==='number' ? 0 : column.type==='boolean' ? false : '';
+            // A partial update leaves untouched columns out of the command.
+            if (action.type==='addRows' && !Object.hasOwn(values,column.key)) {
+              Object.defineProperty(values,column.key,{value:initial,enumerable:true,writable:true,configurable:true});
+            }
+            const assigned = Object.hasOwn(values,column.key);
+            const current = assigned ? values[column.key] : {op:'item',column:column.key};
+            const editor = expressionField(`${column.label||column.key} 列`,current,value=>{
+              Object.defineProperty(values,column.key,{value,enumerable:true,writable:true,configurable:true});
+              draw();
+            });
+            if (!assigned) editor.querySelector('button').textContent='保留原值';
+            else if (action.type==='updateRows') editor.append(btn('保留原值',()=>{delete values[column.key];draw();}));
+            body.append(editor);
           }
           if (action.type==='sortRows') body.append(field('排序列',action.column,value=>action.column=value,{options:columns.map(item=>[item.key,item.label||item.key])}),check('降序',action.descending,value=>action.descending=value));
           if (action.type==='markRows') body.append(expressionField('标记（是）或取消（否）',action.marked,value=>{action.marked=value;draw();}),btn('只处理触发事件的当前行',()=>{action.where={op:'eq',args:[{op:'row',property:'id'},{op:'event',name:'rowId'}]};draw();}));
@@ -238,6 +289,12 @@
     const data=item.repeater, pageId=sourcePage().id;const patch=value=>patchTarget(item,{repeater:{...data,...value}},'修改数据列表');
     root.append(node('h3','workspace-section-title','数据列表 / 中继器'),btn(`编辑数据（${data.rows.length} 行）`,()=>editDataset(item.id)),btn('选择行模板元件…',()=>assignContainer(item)));
     const importButton=btn('导入 CSV / Tab…',()=>importDataset(item.id));importButton.dataset.repeaterAction='import';root.append(importButton);
+    const retention = check('跨页保留数据行', data.retainRowsOnNavigate, async enabled => {
+      const ok = await command([{ type: 'setRepeaterRetention', pageId, nodeId: item.id, enabled }], '设置跨页保留数据行');
+      if (!ok) retention.querySelector('input').checked = !enabled;
+    });
+    retention.querySelector('input').dataset.repeaterField = 'retainRowsOnNavigate';
+    root.append(retention, note('仅保留已写入列表的行。重新体验或刷新网页后恢复初始数据。'));
     let pagination=clone(data.pagination||{pageSize:null,initialPage:1});
     const changePagination=(patch,key)=>{const expected=pagination[key];return command(()=>{const current=[...E.getState().project.pages,...E.getState().project.components].find(page=>page.id===pageId)?.nodes.find(node=>node.id===item.id)?.repeater?.pagination;if(!current||current[key]!==expected)throw new Error('此分页属性已被其他操作修改，请重新选择数据列表后编辑');return[{type:'setRepeaterPagination',pageId,nodeId:item.id,pagination:{...current,...patch}}];},'设置数据分页').then(ok=>{if(ok)pagination={...pagination,...patch};return ok;});};
     const size=field('每页数量（留空显示全部）',pagination.pageSize??'',value=>changePagination({pageSize:String(value).trim()===''?null:Number(value),initialPage:1},'pageSize'));size.querySelector('input').dataset.repeaterField='pageSize';
@@ -294,10 +351,23 @@
   }
   function renderBindings(root,item) {
     root.append(node('h3','workspace-section-title','数据绑定'));
-    for(const[property,label]of[['text','文字'],['value','输入值'],['visible','可见性'],['checked','勾选']]){
-      const binding=item.bindings?.[property];
-      root.append(expressionField(label,binding??'未绑定',value=>patchTarget(item,{bindings:{...item.bindings,[property]:value}},'修改数据绑定')));
-      if(binding!==undefined)root.append(btn(`清除${label}绑定`,()=>{const bindings=clone(item.bindings);delete bindings[property];patchTarget(item,{bindings},'清除数据绑定');}));
+    function changeBinding(property, value) {
+      const bindings = clone(item.bindings);
+      if (value === undefined) delete bindings[property]; else bindings[property] = value;
+      if (property === 'value' && value?.op !== 'item') delete bindings.paste;
+      patchTarget(item, {bindings}, '修改数据绑定');
+    }
+    for (const [property, label] of [['text','文字'],['value','输入值'],['visible','可见性'],['checked','勾选']]) {
+      const binding = item.bindings?.[property];
+      root.append(expressionField(label, binding ?? '未绑定', value => changeBinding(property, value)));
+      if (binding !== undefined) root.append(btn(`清除${label}绑定`, () => changeBinding(property)));
+      if (item.type !== 'input' || property !== 'value' || binding?.op !== 'item') continue;
+      const enabled = Object.hasOwn(item.bindings, 'paste');
+      root.append(check('允许单列批量粘贴', enabled, on => changeBinding('paste', on ? true : undefined)));
+      if (enabled) {
+        root.append(expressionField('每格须满足', item.bindings.paste, value => changeBinding('paste', value), {condition:true}));
+        root.append(note('按当前页显示顺序向下填入。用“事件内容 → 输入值”校验每格。空行、多列、越界或校验不通过时整批保留原值。'));
+      }
     }
   }
   function renderStateStyles(root,item) {

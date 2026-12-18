@@ -12,7 +12,7 @@ const release=path.join(root,'dist',`原搭-${info.version}`),packaged=releaseLa
 const files=[];
 async function walk(relative){for(const item of await readdir(path.join(root,relative),{withFileTypes:true})){const name=path.posix.join(relative,item.name);if(item.isDirectory())await walk(name);else if(item.isFile())files.push(name);}}
 await walk('app');
-files.push('scripts/yuanda-agent.mjs','scripts/yuanda-mcp.mjs','scripts/smoke-desktop.mjs','scripts/test-agent-mcp-desktop.mjs','scripts/platform-runtime.mjs','docs/试玩指南.md','docs/Agent接入.md','docs/文件说明.md','LICENSE');
+files.push('scripts/yuanda-agent.mjs','scripts/yuanda-mcp.mjs','scripts/smoke-desktop.mjs','scripts/test-agent-mcp-desktop.mjs','scripts/platform-runtime.mjs','docs/试玩指南.md','docs/Agent接入.md','docs/文件说明.md','docs/业务遗漏确认.md','docs/Codex原型对话.md','LICENSE');
 for(const dependency of ['@modelcontextprotocol/server','@modelcontextprotocol/core','zod'])await walk(`node_modules/${dependency}`);
 const sha=data=>createHash('sha256').update(data).digest('hex'),checks=[];
 for(const name of files.sort()){
@@ -20,7 +20,16 @@ for(const name of files.sort()){
   checks.push({path:name,bytes:copy.length,sha256:sha(copy),matchesSource:sha(source)===sha(copy)});
 }
 const packagedInfo=JSON.parse(await readFile(path.join(packaged,'package.json'),'utf8'));
-for(const [sourceName,releaseName] of [['samples/yuanda/页面目录体验.yuanda','projects/页面目录体验.yuanda'],['exports/页面目录体验.html','exports/页面目录体验.html']]){
+const demos = ['页面目录体验','周末放映室'].flatMap(name => [
+  ['samples/yuanda/'+name+'.yuanda','projects/'+name+'.yuanda'],
+  ['exports/'+name+'.html','exports/'+name+'.html']
+]);
+for (const extension of ['yuanda','rp']) {
+  const name='原搭-图片与跳转演示.'+extension;
+  demos.push(['samples/rp-agent-demo-20261015-v2/'+name, (extension==='rp'?'exports/':'projects/')+name]);
+}
+for(const name of ['预约工作坊.png','阅览室预约.html']) demos.push(['samples/forms/'+name,'projects/forms/'+name]);
+for(const [sourceName,releaseName] of demos){
   const source=await readFile(path.join(root,sourceName)),copy=await readFile(path.join(release,releaseName));
   checks.push({path:sourceName,releasePath:releaseName,bytes:copy.length,sha256:sha(copy),matchesSource:sha(source)===sha(copy)});
 }

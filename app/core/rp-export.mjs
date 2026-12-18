@@ -298,6 +298,7 @@ function modelPackages(project) {
 
 export function getRpExportStatus(project) {
   const unsupported=[];
+  if (project?.fidelity && project.fidelity !== 'high') unsupported.push('项目: 当前保真度仅用于画布、预览和 HTML，导出 RP 前请切回高保真');
   if (project?.pageFolders?.length) unsupported.push('项目: 页面文件夹组织（包含空文件夹）');
   if (project?.styles?.length) unsupported.push('项目: 共享样式库及关联');
   if (project?.components?.length) unsupported.push('项目: 母版定义及实例关联');

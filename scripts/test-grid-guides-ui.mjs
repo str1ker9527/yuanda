@@ -12,6 +12,7 @@ if(!process.versions.electron){
   let result;try{result=JSON.parse(await readFile(path.join(directory,'result.json'),'utf8'));}catch(error){result={ok:false,error:error.message};}Object.assign(result,{directory,exitCode:code});result.ok&&=code===0;await writeFile(path.join(output,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));process.exitCode=result.ok?0:1;
 }else void(async()=>{
   const {app,BrowserWindow,ipcMain}=createRequire(import.meta.url)('electron'),directory=process.argv[process.argv.indexOf('--output')+1];
+  if (process.platform === 'darwin') app.setActivationPolicy('prohibited');
   app.commandLine.appendSwitch('force-device-scale-factor','1');app.setPath('userData',path.join(directory,'profile'));app.setPath('sessionData',path.join(directory,'session'));app.setPath('logs',path.join(directory,'logs'));
   let win;const checks=[],errors=[],screenshots=[];
   try{
@@ -32,6 +33,11 @@ if(!process.versions.electron){
     const click=async(selector,count=1)=>clickAt(await center(selector),count);
     const drag=async(from,to)=>{win.webContents.sendInputEvent({type:'mouseMove',...from});win.webContents.sendInputEvent({type:'mouseDown',...from,button:'left',clickCount:1});for(let step=1;step<=8;step++){win.webContents.sendInputEvent({type:'mouseMove',x:Math.round(from.x+(to.x-from.x)*step/8),y:Math.round(from.y+(to.y-from.y)*step/8),button:'left'});await delay(12);}win.webContents.sendInputEvent({type:'mouseUp',...to,button:'left',clickCount:1});await delay(100);};
     const key=async(keyCode,modifiers=[])=>{win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});await delay(50);};
+    const selectAll = async () => {
+      if (process.platform !== 'darwin') return key('A',['control']);
+      win.webContents.selectAll();
+      await delay(60);
+    };
     const boardPoint=async(x,y)=>js(`(()=>{const r=document.querySelector('#board').getBoundingClientRect(),z=YuandaEditor.getZoom();return{x:Math.round(r.left+${x}*z),y:Math.round(r.top+${y}*z)}})()`);
     const page=()=>engine.getSnapshot().pages[0];
     await wait(()=>js('Boolean(window.YuandaWorkspace&&window.YuandaEditor.getState())'),'workspace ready');
@@ -40,7 +46,7 @@ if(!process.versions.electron){
       await js("YuandaWorkspace.dialog('grid');void 0");
       await click('#workspace-dialog [data-workspace-preference="grid"]');assert.equal(await js('YuandaWorkspace.preferences().grid'),true);
       await click('#workspace-dialog [data-workspace-preference="snapGrid"]');assert.equal(await js('YuandaWorkspace.preferences().snapGrid'),false);
-      await click('#workspace-dialog [data-workspace-preference="gridSize"]');await key('A',['control']);await win.webContents.insertText('20');await key('Tab');
+      await click('#workspace-dialog [data-workspace-preference="gridSize"]');await selectAll();await win.webContents.insertText('20');await key('Tab');
       assert.equal(await js('YuandaWorkspace.preferences().gridSize'),20);
       await js("YuandaWorkspace.setPreferences({gridStyle:'lines',gridColor:'#123456'});document.querySelector('#workspace-dialog').close();void 0");await delay(60);
       assert.match(await js("getComputedStyle(document.querySelector('#board')).backgroundImage"),/linear-gradient/);
@@ -54,7 +60,7 @@ if(!process.versions.electron){
     await check('guide-double-click-edits-and-delete-is-undoable',async()=>{
       const pos=page().guides.horizontal[0],selector=`.canvas-guide.horizontal[data-position="${pos}"]`;await click(selector,1);await click(selector,2);
       await wait(()=>js("Boolean(document.querySelector('#workspace-dialog input[type=number]'))"),'guide position dialog');
-      await click('#workspace-dialog input[type=number]');await key('A',['control']);await win.webContents.insertText('137.5');await key('Tab');
+      await click('#workspace-dialog input[type=number]');await selectAll();await win.webContents.insertText('137.5');await key('Tab');
       await click('#workspace-dialog .workspace-dialog-body>button');await wait(()=>page().guides.horizontal.includes(137.5),'precise guide position');
       await click('.canvas-guide.horizontal[data-position="137.5"]');await key('Delete');await wait(()=>page().guides.horizontal.length===0,'delete selected guide');
       api.undo();await wait(()=>page().guides.horizontal.includes(137.5),'undo guide deletion');

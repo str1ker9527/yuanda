@@ -1,3 +1,4 @@
+import { typeSelectOption } from './offscreen-select.mjs';
 import { electronExecutable } from './platform-runtime.mjs';
 /** Generate original v0.2 samples. --verify also exercises the exported HTML with real Electron input. */
 import assert from 'node:assert/strict';
@@ -94,7 +95,9 @@ async function verify() {
     await check('native-form-input-select-checkbox-and-condition-feedback', async () => {
       await click(selector('lab-form-submit')); assert.ok((await text('lab-form-result')).includes('请填写称呼'));
       await fill('lab-name', '小原'); await click(selector('lab-consent') + ' input');
-      await click(selector('lab-purpose')); await key('Down'); await key('Enter'); await click(selector('lab-form-submit'));
+      if (process.platform === 'darwin') await typeSelectOption(win.webContents, selector('lab-purpose') + ' select', '需求评审');
+      else { await click(selector('lab-purpose')); await key('Down'); await key('Enter'); }
+      await click(selector('lab-form-submit'));
       assert.equal(await text('lab-form-result'), '已记录：小原 / 需求评审');
     });
     await check('variable-counter-and-if-else-feedback', async () => {

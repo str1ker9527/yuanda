@@ -30,6 +30,8 @@ export function nodeDesignDefaults(type) {
 /** v1 旧文件的无损迁移：只补原先缺少的字段，显式无效值不会被悄悄修正。 */
 export function normalizeDesignProject(input) {
   const project = normalizePageTreeProject(copy(input));
+  // The original high-fidelity presentation must stay readable by older editors.
+  if (project?.fidelity === 'high') delete project.fidelity;
   defaults(project, { styles: [], components: [], globalGuides: { horizontal: [], vertical: [] } });
   if (Array.isArray(project?.pages)) for (const page of project.pages) {
     defaults(page, { parentId: null, guides: { horizontal: [], vertical: [] }, groups: [] });
@@ -44,8 +46,13 @@ export function normalizeDesignProject(input) {
   return normalizeStyleProject(normalizeImageProject(normalizeVectorProject(normalizeInteractionProject(project))));
 }
 
+function validateFidelity(level, fail) {
+  if (!['low', 'medium', 'high'].includes(level)) fail('保真度必须为 low、medium 或 high');
+}
+
 export function validateDesignProject(project, h) {
   const { keys, string, number, bool, array, id, unique, fail, validateStyle, color } = h;
+  if (own(project,'fidelity')) validateFidelity(project.fidelity, fail);
   validateGuides(project.globalGuides, '项目参考线', h);
   array(project.styles, '复用样式', 1000); array(project.components, '组件主定义', 500);
   validateStyleInheritance(project,h);
@@ -156,8 +163,13 @@ function componentOrder(project, h) {
 /** 锁定由真实引擎执行，Agent 与鼠标都不能绕过。 */
 export function assertNodeEditable(page, node, patch, h) {
   const group = groupForNode(page, node.id);
-  if (isHierarchyLocked(page,node.id)&&!(node.locked&&patch&&Object.keys(patch).length===1&&patch.locked===false&&!isHierarchyLocked(page,node.id,true))) h.fail('元件、组或祖先容器已锁定，请先解锁','LOCKED');
-  if (node.locked && !(patch && Object.keys(patch).length === 1 && patch.locked === false)) h.fail('元件已锁定，请先解锁', 'LOCKED');
+  // 只有单独解锁或切换自身显隐可以忽略本节点的锁，仍受组和祖先容器约束。
+  const fields = node.locked && patch ? Object.keys(patch) : [];
+  const ignoreSelf = fields.length === 1 && (
+    (fields[0] === 'locked' && patch.locked === false) ||
+    (fields[0] === 'visible' && typeof patch.visible === 'boolean')
+  );
+  if (isHierarchyLocked(page, node.id, ignoreSelf)) h.fail('元件、组或祖先容器已锁定，请先解锁', 'LOCKED');
   if (group?.componentId) h.fail('这是组件实例，请修改主定义或先解除关联', 'COMPONENT_LINKED');
 }
 
@@ -410,7 +422,7 @@ function duplicateDesignNodes(project, source, destination, command, h, snapshot
   const hasItem = value => plain(value) && (value.op === 'item' || value.op === 'row' || value.args?.some(hasItem));
   if (snapshot || source !== destination) for (const node of copies) {
     if (!templateIds.has(node.id)) {
-      for (const key of Object.keys(node.bindings)) if (hasItem(node.bindings[key])) delete node.bindings[key];
+      for (const key of Object.keys(node.bindings)) if (key === 'paste' || hasItem(node.bindings[key])) delete node.bindings[key];
       for (const item of node.interactions) {
         if (hasItem(item.condition)) item.condition = false;
         item.actions = item.actions.filter(action => !['value', 'x', 'y', 'width', 'height'].some(key => hasItem(action[key])) && !(action.type === 'addRows' && action.rows.some(row => Object.values(row.values).some(hasItem))));
@@ -459,6 +471,12 @@ export function applyDesignCommand(project, command, h) {
     }
     case 'reparentPage': ck(['pageId', 'parentId']); pageFor(project, command.pageId).parentId = command.parentId; return true;
     case 'setPageGuides': ck(['pageId', 'guides']); pageFor(project, command.pageId).guides = copy(command.guides); return true;
+    case 'setProjectFidelity':
+      ck(['fidelity']);
+      validateFidelity(command.fidelity, fail);
+      if (command.fidelity === 'high') delete project.fidelity;
+      else project.fidelity = command.fidelity;
+      return true;
     case 'setProjectGuides': ck(['guides']); project.globalGuides = copy(command.guides); return true;
     case 'groupNodes': {
       ck(['pageId', 'nodeIds'], ['groupId', 'name']); const page = pageFor(project, command.pageId); const selected = editableNodes(page, command.nodeIds);

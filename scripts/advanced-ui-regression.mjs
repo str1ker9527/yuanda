@@ -1,3 +1,4 @@
+import { selectAllText } from './offscreen-select.mjs';
 /** Real Chromium input checks for the authoring UI. Uses isolated project data. */
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { DocumentEngine, createBlankProject, makeNode } from '../app/core/document.mjs';
@@ -32,7 +33,7 @@ async function run(){
   // Count actual case cards; other sections (for example event settings) are not cases.
   const caseScope=index=>`#interactions-panel-content > .interaction-case:nth-child(${index+1} of .interaction-case)`;
   const key=async(keyCode,modifiers=[])=>{win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});await sleep(80);};
-  const fill=async(selector,text)=>{await click(selector);await key('A',['control']);await win.webContents.insertText(text);await key('Tab');await sleep(120);};
+  const fill=async(selector,text)=>{await click(selector);await selectAllText(win.webContents,key);await win.webContents.insertText(text);await key('Tab');await sleep(120);};
   const check=async(name,fn)=>{try{await fn();checks.push({name,ok:true});}catch(error){checks.push({name,ok:false,error:error.stack});await writeFile(path.join(runtime,`${name}.png`),(await win.webContents.capturePage()).toPNG());await js("for(const d of document.querySelectorAll('dialog[open]'))d.close();window.YuandaDock.reset()");await sleep(100);}await writeFile(path.join(runtime,`${name}.trace.json`),JSON.stringify(await js('({events:window.__trace.splice(0),selection:window.YuandaEditor.getSelection(),revision:window.YuandaEditor.getState()?.revision})'),null,2));};
   const page=()=>engine.getSnapshot().pages[0];
   await check('page-note-persists-through-command-engine',async()=>{
@@ -54,7 +55,7 @@ async function run(){
     await wait(()=>js("window.YuandaEditor.getEditingTarget().kind==='component'"),'进入母版画布');
     await click(`.design-node[data-node-id="${sourceId}"]`);await click(`.design-node[data-node-id="${sourceId}"]`,null,2);
     await wait(()=>js("document.activeElement?.classList.contains('inline-editor')"),'母版画布双击');
-    await key('A',['control']);await win.webContents.insertText('在母版画布直接修改');await key('Enter',['control']);
+    await selectAllText(win.webContents,key);await win.webContents.insertText('在母版画布直接修改');await key('Enter',['control']);
     await wait(()=>engine.getSnapshot().components[0].nodes[0].text==='在母版画布直接修改','母版画布文字保存');
     assert(page().nodes.some(node=>node.text==='在母版画布直接修改'),'页面实例同步');
     await click('[data-insert="rectangle"]');await wait(()=>engine.getSnapshot().components[0].nodes.length===2,'母版内插入元件');

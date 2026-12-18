@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, '.local', 'close-regression');
-const scenarios = ['inline-save', 'property-cancel', 'inline-discard', 'save-dialog-cancel', 'flush-false', 'flush-error', 'agent-during-flush'];
+const scenarios = ['inline-shortcut-save', 'inline-save', 'property-cancel', 'inline-discard', 'save-dialog-cancel', 'flush-false', 'flush-error', 'agent-during-flush'];
 await mkdir(output, { recursive: true });
 
 if (!process.versions.electron) {
@@ -75,7 +75,19 @@ if (!process.versions.electron) {
     for (let count = 1; count <= (double ? 2 : 1); count++) { window.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: count }); window.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: count }); }
     await delay(70);
   };
-  const type = async (selector, value) => { await click(selector); window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers: ['control'] }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers: ['control'] }); await delay(40); await window.webContents.insertText(value); await delay(50); };
+  const shortcut = keyCode => {
+    const modifiers = [process.platform === 'darwin' ? 'meta' : 'control'];
+    for (const type of ['keyDown', 'keyUp']) window.webContents.sendInputEvent({ type, keyCode, modifiers });
+  };
+  const type = async (selector, value) => {
+    await click(selector);
+    // Offscreen Mac windows have no native Edit menu to handle Cmd+A.
+    if (process.platform === 'darwin') window.webContents.selectAll();
+    else shortcut('A');
+    await delay(40);
+    assert(await js('document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === document.activeElement.value.length'), '输入前需完整选中旧内容');
+    await window.webContents.insertText(value); await delay(50);
+  };
   const inline = async value => { await click('#nodes .design-node[data-node-id="home-title"]', true); await wait(() => js('!!document.querySelector(".inline-editor")'), '内联文字编辑器'); await type('.inline-editor', value); };
   const agentCommand = async (commands, revision = undefined) => {
     const current = await state(), connection = JSON.parse(await readFile(current.agent.connectionFile, 'utf8'));
@@ -90,6 +102,29 @@ if (!process.versions.electron) {
     await wait(() => window && !window.webContents.isLoading() && js('typeof window.YuandaEditor?.flushPendingEdits === "function"'), '生产编辑器接口');
     window.webContents.focus(); await js('window.YuandaDock.reset()'); await delay(150);
     const initial = await state(); assert.equal(initial.dirty, false); const originalText = nodeText(initial);
+    if (scenario === 'inline-shortcut-save') {
+      const draft = '立即保存次日预测';
+      await inline(draft);
+      // Synthetic composition guards supplement the physical IME check.
+      for (const key of ['Enter', 'Escape']) {
+        const handled = await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+          key: '${key}', isComposing: true, metaKey: true, bubbles: true, cancelable: true
+        }))`);
+        assert.equal(handled, true, '候选词阶段按键应交给输入法');
+      }
+      assert.equal(await js('document.activeElement.value'), draft);
+      assert.equal(nodeText(await state()), originalText);
+      shortcut('S');
+      await wait(() => existsSync(savedFile), '文字编辑中使用保存快捷键');
+      await wait(async () => !(await state()).dirty, '保存完成');
+      assert.equal(nodeText({ project: JSON.parse(readFileSync(savedFile, 'utf8')) }), draft);
+      assert.equal(nodeText(await state()), draft);
+      assert.equal(saveCount, 1);
+      assert.equal(await js('!!document.querySelector(".inline-editor")'), false);
+      events.push('shortcut-saved-active-inline-edit');
+      await finishOpen();
+      return;
+    }
     if (scenario === 'inline-save') {
       const draft = '关闭时必须保存最后一次输入'; await inline(draft); assert.equal((await state()).dirty, false); assert.equal(nodeText(await state()), originalText);
       let resolveQuestion; questionHandler = () => new Promise(resolve => { resolveQuestion = resolve; });

@@ -1,0 +1,15 @@
+#shot-review{width:850px;max-width:94vw;max-height:92vh;overflow:auto}
+#shot-review h2{margin:0 0 8px;font-size:18px}
+#shot-review p{line-height:1.6;font-size:13px;color:var(--text-secondary)}
+.shot-body:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
+.shot-original{position:relative;border:1px solid var(--border-strong);max-height:51vh;max-width:100%;width:fit-content;justify-self:center}
+.shot-original img{display:block;max-height:calc(51vh - 2px);max-width:100%}
+.shot-original span{position:absolute;display:none;outline:2px solid #088f74;background:#118c7826;border-radius:3px}
+.shot-fields{max-height:51vh;overflow:auto;padding-right:6px}
+.shot-fields>div{padding:6px;display:grid;grid-template-columns:90px 1fr;gap:4px 8px;border-radius:8px}
+.shot-fields>div:is(:hover,:focus-within){background:var(--surface-active)}
+.shot-fields :is(input,select){padding:6px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);min-width:0;font-size:13px}
+.shot-fields small{color:var(--text-secondary);grid-column:2;font-size:11px}
+#shot-review footer{display:flex;justify-content:flex-end;gap:10px}
+#shot-review button{padding:10px 18px;font-size:13px}
+#shot-add{background:#096b58;color:white}

@@ -1,0 +1,12 @@
+#selection-assistant{width:476px;padding:26px;max-height:90vh;overflow:auto;font-size:13px;line-height:1.6}
+#selection-assistant h2{font-size:18px;margin:0}
+#selection-assistant p{font-size:12px;color:var(--text-secondary);margin:14px 0 6px}
+#selection-assistant :is(.rewrite-source,.rewrite-result){max-height:17vh;padding:12px 14px;border-radius:8px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;background:var(--surface-active)}
+#selection-assistant label{display:block;font-weight:600;margin:18px 0 12px}
+#selection-assistant textarea{box-sizing:border-box;width:100%;display:block;margin-top:6px;resize:vertical;border:1px solid var(--border-strong);padding:10px;background:var(--surface);border-radius:8px;font-weight:400;line-height:1.6}
+#selection-assistant .rewrite-result{margin-top:6px;border:1px solid #179b7a;background:#179b7a10}
+#selection-assistant [role=status]:not(:empty){color:var(--text);font-weight:500}
+#selection-assistant footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:18px}
+#selection-assistant button{padding:9px 16px}
+#rewrite-close{margin-right:auto}
+#selection-assistant button:not([hidden]):last-child,#rewrite-send:has(+[hidden]){background:#096b58;color:#fff}

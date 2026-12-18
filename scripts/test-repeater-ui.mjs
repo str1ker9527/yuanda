@@ -25,9 +25,20 @@ if(!process.versions.electron){
     const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));const wait=async(fn,label)=>{for(let n=0;n<140;n++){if(await fn())return;await delay(25);}throw new Error('等待超时：'+label);};const js=(win,code)=>win.webContents.executeJavaScript(code);
     const observe=win=>win.webContents.on('console-message',(_event,level,message)=>{if(level>=3)errors.push(message);});observe(editor);
     const click=async(win,selector)=>{const point=await js(win,`(()=>{const n=document.querySelector(${JSON.stringify(selector)});if(!n)throw new Error('目标不存在 '+${JSON.stringify(selector)});n.scrollIntoView({block:'nearest',inline:'nearest'});const r=n.getBoundingClientRect();return{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`);assert(await js(win,`document.querySelector(${JSON.stringify(selector)}).contains(document.elementFromPoint(${point.x},${point.y}))`),'目标被遮挡 '+selector);win.webContents.sendInputEvent({type:'mouseMove',...point});win.webContents.sendInputEvent({type:'mouseDown',...point,button:'left',clickCount:1});win.webContents.sendInputEvent({type:'mouseUp',...point,button:'left',clickCount:1});await delay(80);};
-    const key=async(win,keyCode,modifiers=[])=>{win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});await delay(50);};const type=async(win,selector,value)=>{await click(win,selector);await key(win,'A',['control']);await win.webContents.insertText(value);await delay(60);};
+    const key=async(win,keyCode,modifiers=[])=>{win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});await delay(50);};const type=async(win,selector,value)=>{await click(win,selector);if(process.platform==='darwin'){win.webContents.selectAll();await delay(50);}else await key(win,'A',['control']);await win.webContents.insertText(value);await delay(60);};
     const button=async(win,text,within='#workspace-dialog')=>{await js(win,`(()=>{document.querySelector('[data-test-button]')?.removeAttribute('data-test-button');const found=[...document.querySelectorAll(${JSON.stringify(within+' button')})].find(node=>node.textContent.trim()===${JSON.stringify(text)});if(!found)throw new Error('找不到按钮');found.dataset.testButton='';})()`);await click(win,'[data-test-button]');};
-    const choose=async(win,selector,index)=>{await click(win,selector);await key(win,'Home');for(let n=0;n<index;n++)await key(win,'Down');await key(win,'Return');};
+    const choose=async(win,selector,index)=>{
+      if(process.platform==='darwin'){
+        // Native popup menus are unavailable to offscreen windows. Use keyboard type-ahead.
+        const option=await js(win,`(()=>{const input=document.querySelector(${JSON.stringify(selector)});input.focus();return input.options[${index}].textContent;})()`);
+        win.webContents.sendInputEvent({type:'char',keyCode:option[0]});
+        await wait(()=>js(win,`document.querySelector(${JSON.stringify(selector)}).selectedIndex===${index}`),'选择 '+option);
+      }else{
+        await click(win,selector);await key(win,'Home');
+        for(let n=0;n<index;n++)await key(win,'Down');
+        await key(win,'Return');
+      }
+    };
     const check=async(name,fn)=>{try{await fn();checks.push({name,ok:true});}catch(error){const screenshot=path.join(output,`${name}-failed.png`),diagnostics=await js(editor,`({selection:window.YuandaEditor?.getSelection(),revision:window.YuandaEditor?.getState()?.revision,activeElement:document.activeElement?.outerHTML,advancedProperties:!!document.querySelector('#advanced-properties'),importButton:!!document.querySelector('[data-repeater-action=import]'),dialogs:[...document.querySelectorAll('dialog[open]')].map(node=>node.className)})`);await writeFile(screenshot,(await editor.webContents.capturePage()).toPNG());checks.push({name,ok:false,error:error.stack,screenshot,diagnostics});}};
     const data=()=>engine.getSnapshot().pages[0].nodes.find(item=>item.id==='list').repeater;
     const openImport=async()=>{await wait(()=>js(editor,'!!document.querySelector("[data-repeater-action=import]")'),'重做后数据列表属性就绪');assert.deepEqual(await js(editor,'window.YuandaEditor.getSelection().nodeIds'),['list']);await click(editor,'[data-repeater-action=import]');await wait(()=>js(editor,'!!document.querySelector(".repeater-import-dialog")'),'导入窗口');};

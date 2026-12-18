@@ -1,3 +1,4 @@
+import { selectAllText, typeSelectOption } from './offscreen-select.mjs';
 import { electronExecutable, releaseLayout, copyReleaseRuntime } from './platform-runtime.mjs';
 /** Production main/preload/renderer style tools. Native Chromium input; isolated files and dialog fixtures.
  * node scripts/test-style-editor.mjs [--dist]
@@ -43,8 +44,10 @@ if(!process.versions.electron){
   async function point(selector){return js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('缺少控件 '+${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),p={x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};if(!e.contains(document.elementFromPoint(p.x,p.y)))throw Error('控件被遮挡 '+${JSON.stringify(selector)});return p})()`);}
   async function click(selector){const p=await point(selector);for(const type of ['mouseMove','mouseDown','mouseUp'])win.webContents.sendInputEvent({type,...p,button:'left',clickCount:1});await sleep(90);}
   async function key(keyCode,modifiers=[]){for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode,modifiers});await sleep(65);}
-  async function type(selector,value,blur=true){await click(selector);await key('A',['control']);await win.webContents.insertText(String(value));if(blur){await key('Tab');await js('YuandaEditor.flush()');await sleep(100);}}
-  async function choose(selector,value){const {index,current}=await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return{index:[...e.options].findIndex(o=>o.value===${JSON.stringify(value)}),current:e.selectedIndex}})()`);assert(index>=0,'选项存在 '+value);await click(selector);if(current<0){await key('Home');for(let i=0;i<index;i++)await key('Down');}else for(let i=0;i<Math.abs(index-current);i++)await key(index>current?'Down':'Up');await key('Return');await sleep(150);}
+  async function type(selector,value,blur=true){await click(selector);await selectAllText(win.webContents,key);await win.webContents.insertText(String(value));if(blur){await key('Tab');await js('YuandaEditor.flush()');await sleep(100);}}
+  async function choose(selector,value){const {index,current}=await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return{index:[...e.options].findIndex(o=>o.value===${JSON.stringify(value)}),current:e.selectedIndex}})()`);assert(index>=0,'选项存在 '+value);
+    if(process.platform==='darwin')return typeSelectOption(win.webContents,selector,value);
+    await click(selector);if(current<0){await key('Home');for(let i=0;i<index;i++)await key('Down');}else for(let i=0;i<Math.abs(index-current);i++)await key(index>current?'Down':'Up');await key('Return');await sleep(150);}
   async function button(text,scope='document'){await js(`(()=>{document.querySelector('[data-style-test-button]')?.removeAttribute('data-style-test-button');const e=[...${scope}.querySelectorAll('button')].find(e=>e.textContent.trim()===${JSON.stringify(text)});if(!e)throw Error('缺少按钮 '+${JSON.stringify(text)});e.dataset.styleTestButton='';})()`);await click('[data-style-test-button]');}
   async function expand(group,scope='#inspector'){if(!await js(`document.querySelector(${JSON.stringify(scope+' [data-style-group='+group+']')}).open`))await click(scope+' [data-style-group='+group+'] > summary');}
   const field=(name,scope='#inspector')=>`${scope} [data-style-field="${name}"]`;

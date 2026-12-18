@@ -1,3 +1,4 @@
+import { typeSelectOption, selectAllText } from './offscreen-select.mjs';
 import { electronExecutable } from './platform-runtime.mjs';
 /** Real mouse/keyboard library flow with production store, engine, renderer and preload. */
 import path from 'node:path';
@@ -15,8 +16,14 @@ if(!process.versions.electron){const {spawn}=await import('node:child_process'),
   async function click(selector,count=1,modifiers=[]){const p=await rect(selector);assert(await js(`document.querySelector(${JSON.stringify(selector)}).contains(document.elementFromPoint(${p.x},${p.y}))`),`目标被遮挡 ${selector}`);win.webContents.sendInputEvent({type:'mouseMove',x:p.x,y:p.y});win.webContents.sendInputEvent({type:'mouseDown',x:p.x,y:p.y,button:'left',clickCount:count,modifiers});win.webContents.sendInputEvent({type:'mouseUp',x:p.x,y:p.y,button:'left',clickCount:count,modifiers});await delay(100);}
   async function key(keyCode,modifiers=[]){win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});await delay(60);}
   const byLabel=label=>`[aria-label="${label}"]`;
-  async function fill(label,text){await click(byLabel(label));await key('A',['control']);await win.webContents.insertText(text);}
-  async function option(label,which='End'){await click(byLabel(label));await key(which);await key('Enter');await delay(100);}
+  async function fill(label,text){await click(byLabel(label));await selectAllText(win.webContents,key);await win.webContents.insertText(text);}
+  async function option(label,which='End'){
+    const selector=byLabel(label);
+    if(process.platform==='darwin'){
+      const value=await js(`Array.from(document.querySelector(${JSON.stringify(selector)}).options).at(${which==='Home'?0:-1}).value`);
+      await typeSelectOption(win.webContents,selector,value);
+    }else{await click(selector);await key(which);await key('Enter');await delay(100);}
+  }
   async function check(name,fn){const record={name,ok:false};checks.push(record);try{record.details=await fn();record.ok=true;}catch(error){record.error=error.stack;}if(win&&!win.isDestroyed()){record.screenshot=path.join(runtime,`${name}.png`);await writeFile(record.screenshot,(await win.webContents.capturePage()).toPNG());}}
   const agent={enabled:false,port:0,requests:0,connectionFile:'',cliPath:''},getState=()=>({project:engine.getSnapshot(),revision:engine.revision,canUndo:engine.canUndo,canRedo:engine.canRedo,dirty:true,filePath:null,selection,agent,appVersion:'test'}),emit=()=>{const state=getState();win?.webContents.send('yuanda:state',state);return state;};
   async function run(){const p=createBlankProject('元件库真实界面');p.id='library-source';p.pages[0].id='p';p.pages[0].nodes=[makeNode('button',{id:'a',name:'计数按钮',text:'增加一次',x:100,y:100,width:160,height:50}),makeNode('text',{id:'b',name:'计数结果',text:'结果',x:300,y:100,width:160,height:50})];engine=new DocumentEngine(p);engine.apply([{type:'addVariable',variable:{name:'count',type:'number',value:2}},{type:'addStyle',style:{id:'shared',name:'按钮',style:makeNode('button').style}},{type:'applyStyle',pageId:'p',nodeIds:['a'],styleId:'shared'},{type:'updateNode',pageId:'p',nodeId:'a',patch:{interactions:[{event:'click',actions:[{type:'setVariable',name:'count',value:{op:'add',args:[{op:'var',name:'count'},1]}},{type:'setText',targetId:'b',value:{op:'var',name:'count'}}]}]}}]);

@@ -1,12 +1,12 @@
 import { STYLE_KEYS } from './core/style-model.mjs';
 import { DESIGN_TYPES, DESIGN_NODE_KEYS, DESIGN_PAGE_KEYS, DESIGN_PROJECT_KEYS } from './core/design-model.mjs';
-import { INTERACTION_TYPES, INTERACTION_NODE_KEYS, INTERACTION_PAGE_KEYS, INTERACTION_PROJECT_KEYS, INTERACTION_EVENTS, INTERACTION_EVENT_PROPERTIES, getInteractionEvents } from './core/interaction-model.mjs';
+import { INTERACTION_BINDING_KEYS, INTERACTION_TYPES, INTERACTION_NODE_KEYS, INTERACTION_PAGE_KEYS, INTERACTION_PROJECT_KEYS, INTERACTION_EVENTS, INTERACTION_EVENT_PROPERTIES, getInteractionEvents } from './core/interaction-model.mjs';
 import { VECTOR_TYPES, VECTOR_NODE_KEYS } from './core/vector-model.mjs';
 import { IMAGE_NODE_KEYS } from './core/image-model.mjs';
 
 /** Discoverable command contract for local coding agents; no private connection information. */
 export const schema = {
-  version: 1, schemaRevision: 13,
+  version: 1, schemaRevision: 20,
   description: '原搭本地编辑接口。GET state 获取完整项目和 revision；POST commands 携带 expectedRevision。整批成功或整批回滚；修改、撤销、重做使用同一引擎。',
   libraries: {list:'GET /v1/libraries -> {libraries:[{id,revision,name,description,folders,items:[{id,folderId,name,description,warnings}]}],errors}',read:'GET /v1/libraries/:id -> {library,revision}',revision:'库 revision 为 SHA-256 字符串，与文档整数 revision 不同；两个 GET 均要求本机认证。HTTP 库接口只读，插入使用 insertLibraryItem。'},
   commands: [
@@ -30,6 +30,7 @@ export const schema = {
     'pasteFragment {pageId,fragment:{projectId,sourceId,nodes,groups,views,nodeIds,viewState?,appearance?},dx?,dy?,idMap?}',
     'addNode {pageId,node}', 'updateNode {pageId,nodeId,patch}', 'removeNodes {pageId,nodeIds}', 'reorderNode {pageId,nodeId,index}', 'duplicateNodes {pageId,nodeIds,targetPageId?,dx?,dy?,idMap?}',
     'addPage {page}', 'updatePage {pageId,patch}', 'removePage {pageId}', 'reorderPage {pageId,index}', 'reparentPage {pageId,parentId:null|string}', 'renameProject {name}', 'setPageGuides {pageId,guides:{horizontal:number[],vertical:number[]}}',
+    'setProjectFidelity {fidelity:"low"|"medium"|"high"}',
     'setProjectGuides {guides:{horizontal:number[],vertical:number[]}}',
     'addPageFolder {folder:{id?,name?,parentId?:null|string,collapsed?:boolean}}', 'updatePageFolder {folderId,patch:{name?,collapsed?}}',
     'reparentPageFolder {folderId,parentId:null|string}', 'reorderPageTreeItem {itemId,index}', 'removePageFolder {folderId}',
@@ -51,11 +52,13 @@ export const schema = {
     'createDynamicPanel {pageId,nodeIds?,panelId?,name?}', 'addPanelState {pageId,panelId,state}', 'updatePanelState {pageId,panelId,stateId,patch}', 'assignPanelNodes {pageId,panelId,stateId,nodeIds}', 'removePanelState {pageId,panelId,stateId}', 'setInitialPanelState {pageId,panelId,stateId}', 'moveContainer {pageId,nodeId,dx,dy}',
     'duplicatePanelState {pageId,panelId,stateId,newStateId?,name?}', 'reorderPanelState {pageId,panelId,stateId,index}', 'setPanelOptions {pageId,panelId,patch:{clip?,sizeMode?,scroll?,pin?,drag?}}',
     'createRepeater {pageId,nodeIds?,nodeId?,name?}', 'setRepeaterData {pageId,nodeId,columns,rows}', 'addRepeaterRows {pageId,nodeId,rows}', 'updateRepeaterRow {pageId,nodeId,rowId,values}', 'removeRepeaterRows {pageId,nodeId,rowIds}', 'setRepeaterTemplate {pageId,nodeId,nodeIds}', 'setRepeaterFilter {pageId,nodeId,filter}', 'setRepeaterSort {pageId,nodeId,sort}',
+    'setRepeaterRetention {pageId,nodeId,enabled:boolean}',
     'setRepeaterPagination {pageId,nodeId,pagination:{pageSize:null|integer(1..10000),initialPage:integer(1..10000)}}', 'setRepeaterMarks {pageId,nodeId,rowIds:string[]}', 'importRepeaterData {pageId,nodeId,text,delimiter:"comma"|"tab",hasHeader:boolean,columnMap:[{sourceIndex,targetKey}],mode:"append"|"replace"}',
     'addAdaptiveView {pageId,view}', 'updateAdaptiveView {pageId,viewId,patch}', 'removeAdaptiveView {pageId,viewId}', 'setAdaptiveOverride {pageId,viewId,nodeId,patch:null|object}'
   ],
   nodeTypes: ['rectangle','text','button','input','image',...DESIGN_TYPES,...INTERACTION_TYPES,...VECTOR_TYPES],
-  projectFields: ['format','version','id','name','pages',...DESIGN_PROJECT_KEYS,...INTERACTION_PROJECT_KEYS],
+  fidelity: 'Project-wide presentation for canvas, preview and interactive HTML. low: grayscale, square corners. medium: muted, flatter colors. high (default, omitted on disk): original styles. Changes to node styles always edit the originals. Use setProjectFidelity at the top level. Low and medium require a compatible editor and cannot export RP.',
+  projectFields: ['format','version','id','name','pages','fidelity',...DESIGN_PROJECT_KEYS,...INTERACTION_PROJECT_KEYS],
   pageFields: ['id','name','width','height','background','nodes',...DESIGN_PAGE_KEYS,...INTERACTION_PAGE_KEYS],
   guides: { project: 'globalGuides applies to every real page, including adaptive views, but never to master canvases. Editor guides are not rendered in HTML.', local: 'page.guides applies only to that page or component canvas. Identical coordinates across scopes are independent.', limits: 'Both axes are required. At most 500 unique finite coordinates per axis, each in [-100000,100000]. setProjectGuides replaces the complete project set; preserve unrelated coordinates. Uses expectedRevision and ordinary undo.', rp: 'Nonempty globalGuides currently rejects RP export explicitly.' },
   pageTree: {
@@ -83,14 +86,22 @@ export const schema = {
   ],
   expressions: {
     literals:'string | finite number | boolean | null',
-    references:['{op:"var",name}','{op:"node",nodeId,property}','{op:"event",name}','{op:"item",column}','{op:"row",property:"id"|"marked"}','{op:"repeater",repeaterId,property}'],
-    operators:['eq','neq','gt','gte','lt','lte','and','or','not','add','sub','mul','div','concat','contains','length'],
+    references:['{op:"var",name}','{op:"node",nodeId,property}','{op:"event",name}','{op:"item",column}','{op:"row",property:"id"|"marked"}','{op:"repeater",repeaterId,property}','{op:"sumRows",repeaterId,column}','{op:"anyRow",repeaterId,where}'],
+    sumRows:'Exact decimal sum of a local list column across all rows regardless of filtering or pagination. Returns canonical decimal text, or null on a blank or invalid cell. Run value checks separately.',
+    anyRow:'True when any row matches the where expression, including rows outside the current page or filter. Use item and row in where. Nested list statistics are disallowed.',
+    operators:['eq','neq','gt','gte','lt','lte','and','or','not','add','sub','mul','div','concat','contains','length','validDecimal','outsidePercent','isBlank','decimalSubtract'],
+    decimalSubtract:'{op:"decimalSubtract",args:[minuend,subtrahend]} exact decimal difference as canonical text, or null on invalid input.',
+    outsidePercent:'{op:"outsidePercent",args:[value, base, percent]} compares |value - base| * 100 > |base| * percent exactly. Use 5 for 5%. With a zero base only a nonzero value returns true. Plain decimals only, up to 64 coefficient digits and 64 fractional places. Pass large totals as decimal text. Invalid inputs, negative limits and unsafe numeric magnitudes return null. Check validDecimal before accepting draft data.',
+    isBlank:'{op:"isBlank",args:[value]} returns true for a missing value, null, empty text or whitespace-only text. Zero and false are not blank.',
+    validDecimal:'{op:"validDecimal",args:[value, maxDecimals, minimum]} returns boolean. Use raw text to preserve the fractional digits. Requires a nonempty decimal, a safe integer digit sequence, no exponent, at most maxDecimals places and value >= minimum.',
     operation:'{op,args:Expr[]}',
     nodeProperties:['text','value','checked','visible','disabled','selected','error','x','y','width','height'],
     eventProperties:INTERACTION_EVENT_PROPERTIES,
     repeaterProperties:['currentPage','pageCount','pageSize','totalCount','filteredCount','markedCount']
   },
+  bindingFields: INTERACTION_BINDING_KEYS,
   structures: {
+    bindings:'Only keys in bindingFields accept expressions. nodeProperties names values that expressions can read. Use setDisabled, setSelected or setError actions for interaction states. To write back a bound value, configure an input event. For paste, see repeaterPaste.',
     styleInheritance:'project.styleInheritanceVersion:1; project.defaultStyleSets:DefaultStyleSet[0..100]; project.defaultStyleSetId:null|string. Empty sets and null mean built-in type defaults only. Named parent chains are limited to 32 levels, no cycles or dangling references.',
     defaultStyleSet:'{id,name,byType:{nodeType:{style:partialStyle,stateStyles:sparseStateMap}}}; only existing nodeTypes; each entry is independent, no parent references. updateDefaultStyleSet.patch.byType replaces the whole dictionary.',
     namedStyle:'{id,name,style:fullStyle,parentId:null|string,overrideKeys:StyleKey[],stateStyles:sparseStateMap}; only overrideKeys contribute ordinary values to its inheritance layer; stateStyles are sparse local selections, merged by state name and top-level style key.',
@@ -111,6 +122,7 @@ export const schema = {
     normalizedRect:'{x,y,width,height}; original image coordinates normalized to 0..1; dimensions positive; x+width and y+height <= 1',
     library:'{format:"yuanda-library",version:1,id,name,description,folders:[{id,parentId:null|string,name,description}],items:LibraryItem[]}',
     libraryItem:'{id,folderId:null|string,name,description,warnings:string[],project:Project}; project 仅一个基础设计画布，无页面事件、自适应视图与跨页跳转，含必需的样式父链、默认样式集、变量和母版依赖',
+    repeaterPaste:'行模板 input 的 bindings.value 必须是 {op:"item",column}。可选 bindings.paste 是逐格通过条件，例如 {op:"validDecimal",args:[{op:"event",name:"value"},4,0]}。event.value 为候选原文，event.rowId 为目标行号。按当前页显示顺序写入，空行、多列、越界或条件不为 true 均整批拒绝。成功后各目标触发一次 input 交互。单行编辑仍需原有 input 回写动作。移除 paste 字段即可关闭。',
     inputSettings:'{inputType:"text"|"password"|"number"|"email"|"date"|"tel"|"url"|"search",readOnly:boolean,maxLength:null|integer(0..50000)}; inputType is for input only; readOnly/maxLength are for input/textarea; number/date require maxLength:null',
     component:'{id,name,width,height,background,annotation,guides,groups,nodes,views:[{id,name,parentId:null|string}],viewOverrides:{viewId:{nodeId:visualPatch}}}',
     componentGroup:'{id,name,nodeIds,locked,placed:boolean,parentGroupId:null|string,componentId,x,y,sourceIds,internalIds,overrides:{sourceId:{text?,src?}},viewMode:"fixed"|"auto",viewId:null|string,viewOverrides:{hostViewId:{x?,y?,placed?}}}',
@@ -121,7 +133,7 @@ export const schema = {
     appearance:'{base:{nodeId:visualPatch},views:{viewId:{nodeId:visualPatch}},stateStyles?:{nodeId:sparseStateMap}}; clipboard resolved snapshots; optional stateStyles captures effective inherited states at copy time so changed or missing named/default sources do not silently change pasted appearance',
     variable:'{name,type:"string"|"number"|"boolean",value}',
     panel:'{states:[{id,name,nodeIds}],initialStateId,clip:boolean,sizeMode:"fixed"|"content",scroll:{x:"none"|"auto"|"always",y:"none"|"auto"|"always"},pin:null|{horizontal:"left"|"center"|"right",vertical:"top"|"center"|"bottom",offsetX:number,offsetY:number},drag:{enabled:boolean,axis:"both"|"x"|"y",bounds:"none"|"parent"|"viewport"}}',
-    repeater:'{columns:[{key,label,type}],rows:[{id,values}],templateIds,itemWidth,itemHeight,layout:"vertical"|"horizontal"|"grid",gap,columnsCount,filter:null|Expr,sort:null|{column,descending},pagination:{pageSize:null|integer(1..10000),initialPage:integer(1..10000)},markedRowIds:string[]}',
+    repeater:'{columns:[{key,label,type}],rows:[{id,values}],templateIds,itemWidth,itemHeight,layout:"vertical"|"horizontal"|"grid",gap,columnsCount,filter:null|Expr,sort:null|{column,descending},pagination:{pageSize:null|integer(1..10000),initialPage:integer(1..10000)},markedRowIds:string[],retainRowsOnNavigate?:boolean}',
     adaptiveView:'{id,name,minWidth,width,height,overrides:{nodeId:partialNode}}',
     path:'{closed:boolean,points:[{x,y,inX:null|number,inY:null|number,outX:null|number,outY:null|number}]}',
     connector:'{from:{nodeId,side},to:{nodeId,side},route:"straight"|"elbow",arrow:"none"|"end"|"both"}',
@@ -155,6 +167,7 @@ export const schema = {
     'setPanelOptions对clip/sizeMode/scroll/pin/drag做一级字段合并，scroll、pin、drag对象需提供完整字段。content以当前状态可见子元件的几何边界适应，保留原点；手动宽高或resize动作退出content模式。',
     '固定面板以预览工具条下的浏览器可用区域为视口；正边距从选定边向内，居中则向右/下偏移。嵌套固定面板跟随逻辑祖先显隐，但不受祖先滚动、裁切和旋转影响。',
     'dragStart/drag/dragEnd/scroll只用于动态面板。拖动超过3像素才开始；表单、按钮和带点击交互子元件优先。event.deltaX/deltaY为本次累计局部位移，dragEnd.cancelled区分取消；切页不执行旧页拖动结束动作。',
+    'retainRowsOnNavigate 默认关闭。关闭时省略字段，以便旧版读取。开启后在本次体验内按页面、嵌套行和列表分别保留增删改后的行数据与行 ID。输入需用 updateRows 回写。分页、排序、筛选与标记按设计重置。重新体验或刷新网页清空所有跨页行数据。',
     '数据列表先筛选和稳定排序，再分页；空结果为第1/1页，数量0。初始分页配置与浏览器运行页码分离。翻页/筛选保留各行输入与面板状态，按稳定rowId匹配，删除才销毁；标记必须引用当前列表现存行。',
     'row表达式用于行模板或数据条件；event.rowId为触发事件的源行。markRows的where/marked读取候选目标行；where:null表示全部行。列表统计不可用于筛选条件。',
     'importRepeaterData仅接受不超过4MiB的CSV/Tab文字和明确列映射，每个已有目标列必须映射。严格检查数字与布尔值，不默认为0。追加保留原行/标记；替换生成新ID、清空标记、初始页回1。整次导入可撤销。',

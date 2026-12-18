@@ -3,6 +3,13 @@
 // Original editor UI. The main process owns the document; every edit is a command.
 const $ = (selector, root = document) => root.querySelector(selector);
 const api = window.yuanda;
+// Format only interface labels. User content and document shortcuts stay intact.
+const isMac = /^Mac/.test(navigator.platform);
+const shortcutLabel = text => isMac
+  ? text.replace(/Ctrl\s*\+\s*Shift\s*\+\s*/g, '⇧⌘').replace(/Ctrl\s*\+\s*/g, '⌘')
+  : text;
+for (const control of document.querySelectorAll('#undo, #redo, #open-project, #save-project'))
+  control.title = shortcutLabel(control.title);
 const types = { rectangle: '矩形', text: '文字', button: '按钮', input: '输入框', image: '图片', ellipse: '椭圆', line: '线段', textarea: '多行文本框', checkbox: '复选框', radio: '单选按钮', select: '下拉列表', table: '表格', dynamicPanel: '动态面板', repeater: '数据列表', path: '矢量路径', connector: '连接线' };
 const symbols = { rectangle: '矩', text: 'T', button: '按', input: '入', image: '图', ellipse: '圆', line: '线', textarea: '文', checkbox: '选', radio: '单', select: '列', table: '表', dynamicPanel: '板', repeater: '集' };
 let state = null;
@@ -129,7 +136,7 @@ function queueCommands(commandSource, label, context = readingContext || capture
     finally { readingContext = previousContext; }
     if (!commands?.length) return true;
     commands = scopedCommands(commands,context);
-    receiveState(await api.command({ commands, expectedRevision: options.expectedRevision ?? state.revision, label }));
+    receiveState(await api.command({ commands, expectedRevision: options.expectedRevision ?? state.revision, label, ...(options.selectionTarget ? {selectionTarget:options.selectionTarget} : {}) }));
     return true;
   };
   commandQueue = commandQueue.then(run).catch(error=>{commandFailure=error;fail(error);return false;});
@@ -199,6 +206,9 @@ function setSelection(ids, nextPageId = pageId, forceInspector = true) {
 function render() {
   if (!state) return;
   if (document.activeElement !== $('#project-name')) $('#project-name').value = state.project.name;
+  for (const control of document.querySelectorAll('#fidelity-picker button')) {
+    control.setAttribute('aria-pressed',String(control.dataset.fidelity === (state.project.fidelity ?? 'high')));
+  }
   $('#save-status').textContent = state.dirty ? '有未保存修改' : state.filePath ? '已保存到本机' : '未保存的新项目';
   $('#undo').disabled = !state.canUndo;
   $('#redo').disabled = !state.canRedo;
@@ -256,6 +266,10 @@ function renderLayers() {
     container.append(row);
   }
 }
+function displayNode(node) {
+  const level = state.project.fidelity;
+  return !level || !styleRenderer ? node : { ...node, style: styleRenderer.fidelityStyle(node.style, level) };
+}
 function nodeStyle(element, node) {
   const style = node.style;
   Object.assign(element.style, {
@@ -278,11 +292,11 @@ function renderBoard() {
   const visualPage = page();
   const board = $('#board');
   board.style.width = `${visualPage.width}px`; board.style.height = `${visualPage.height}px`;
-  board.style.backgroundColor = page().background; board.dataset.name = page().name;
+  board.style.backgroundColor = styleRenderer?.fidelityColor(visualPage.background, state.project.fidelity) ?? visualPage.background; board.dataset.name = page().name;
   const container = $('#nodes'), existing = new Map([...container.children].map(element => [element.dataset.nodeId, element])), retained = new Set();
   let paintIndex = 0;
   for (const sourceNode of window.YuandaAdvanced?.designNodes(page()) || nodes()) {
-    const node=window.YuandaStyle?.previewNode(sourceNode)||sourceNode;
+    const node = displayNode(window.YuandaStyle?.previewNode(sourceNode) || sourceNode);
     const previous = existing.get(node.id), element = previous || el('div'); retained.add(node.id);
     element.className = `design-node${!node.visible ? ' hidden-node' : ''}${node.locked ? ' locked-node' : ''}`;
     element.style.cssText = '';
@@ -348,7 +362,7 @@ function renderSelection(preview = null) {
 }
 function renderStatus() {
   const count = selected.length;
-  $('#selection-status').textContent = count ? `${count === 1 ? selectedNodes()[0]?.name || '元件' : `已选择 ${count} 个元件`} · 方向键微调 · Delete 删除` : `${nodes().length} 个元件 · Ctrl + S 保存`;
+  $('#selection-status').textContent = count ? `${count === 1 ? selectedNodes()[0]?.name || '元件' : `已选择 ${count} 个元件`} · 方向键微调 · Delete 删除` : `${nodes().length} 个元件 · ${shortcutLabel('Ctrl + S')} 保存`;
   $('#document-status').textContent = `${state.project.pages.length} 个页面 · ${state.dirty ? '未保存' : '本地编辑'} · v${state.appVersion || '0.1'}`;
   const actionCount = selectedNodes().length === 1 ? (selectedNodes()[0].interactions || []).reduce((total, item) => total + item.actions.length, 0) : 0;
   $('#interaction-count').hidden = !actionCount; $('#interaction-count').textContent = actionCount;
@@ -361,7 +375,7 @@ function updateZoom() {
   $('#board-shell').style.height = `${visualPage.height * zoom}px`;
   $('#zoom-value').textContent = `${Math.round(zoom * 100)}%`;
 }
-function setZoom(value) { zoom = Math.min(4, Math.max(.1, value)); updateZoom(); renderSelection(); changed(); }
+function setZoom(value) { zoom = Math.min(4, Math.max(.1, value)); updateZoom(); renderSelection(); refreshPointerPreview(); changed(); }
 function fitPage() {
   if (!page()) return;
   const viewport = $('#canvas-viewport');
@@ -396,6 +410,10 @@ function startResize(event, id, handle) {
   pointerSession = { type: 'resize', start: pointOnBoard(event), original: [structuredClone(node)], handle, changed: false, pointerId: event.pointerId, pageId, context:captureContext() };
   $('#canvas-viewport').setPointerCapture(event.pointerId);
 }
+// Scrolling or zooming can change the board coordinate under a stationary pointer.
+function refreshPointerPreview() {
+  if (pointerSession?.lastPointer) pointerMove(pointerSession.lastPointer);
+}
 function pointerMove(event) {
   const session = pointerSession;
   if (!session || session.pointerId !== event.pointerId) return;
@@ -407,6 +425,7 @@ function pointerMove(event) {
     $('#canvas-viewport').setPointerCapture(event.pointerId);
   }
   session.changed = true;
+  session.lastPointer = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey };
   if (session.type === 'marquee') {
     const rect = { x: Math.min(current.x, session.start.x), y: Math.min(current.y, session.start.y), width: Math.abs(dx), height: Math.abs(dy) };
     session.rect = rect;
@@ -441,12 +460,17 @@ function pointerMove(event) {
     if(window.YuandaWorkspace)preview=[window.YuandaWorkspace.snapResize(node,preview[0],handle,zoom,{preserveAspect:event.shiftKey})];
   }
   session.preview = preview;
-  for (const node of preview) { const element = findNodeElement(node.id); if (element) {nodeStyle(element, node);applyNodeVisual(element,node);} }
+  for (const source of preview) {
+    const node = displayNode(source), element = findNodeElement(node.id);
+    if (element) { nodeStyle(element, node); applyNodeVisual(element,node); }
+  }
   renderSelection(new Map(preview.map(node => [node.id, node])));
 }
 function pointerUp(event) {
   const session = pointerSession;
   if (!session || session.pointerId !== event.pointerId) return;
+  // A final scroll event may still be queued when the button is released.
+  if (session.changed) pointerMove(event);
   pointerSession = null;
   try { $('#canvas-viewport').releasePointerCapture(event.pointerId); } catch {}
   $('#marquee').hidden = true;
@@ -492,6 +516,9 @@ function editText(id) {
   inlineEditor = { element: input, id, pageId, projectId:state.project.id, original: node.text || '', instance, node:structuredClone(node),context:captureContext() };
   input.addEventListener('blur', () => closeInlineEditor(true));
   input.addEventListener('keydown', event => {
+    // Let the document save handler flush this draft, while keeping text undo local.
+    if (event.isComposing || event.keyCode === 229) { event.stopPropagation(); return; }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') return;
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); closeInlineEditor(false); }
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); closeInlineEditor(true); }
@@ -585,7 +612,7 @@ async function importImage() {
 async function copySelection() {
   const selection = selectedNodes(); if (!selection.length) return false;
   const fragment=copyFragment(),projectId=state.project.id,sequence=++clipboardCopySequence;
-  try{const marked=await api.markInternalClipboard({projectId});if(sequence!==clipboardCopySequence||state.project.id!==projectId)return false;clipboard=fragment;clipboardToken=marked.token;toast(`已复制 ${selection.length} 个元件，可用 Ctrl + V 粘贴`);return true;}catch(error){fail(error);return false;}
+  try{const marked=await api.markInternalClipboard({projectId});if(sequence!==clipboardCopySequence||state.project.id!==projectId)return false;clipboard=fragment;clipboardToken=marked.token;toast(`已复制 ${selection.length} 个元件，可用 ${shortcutLabel('Ctrl + V')} 粘贴`);return true;}catch(error){fail(error);return false;}
 }
 function copyFragment() {
   const container=rawPage(),definitions=viewModel.getCanvasViews(state.project,container),context=captureContext();
@@ -759,7 +786,7 @@ function renderDesignInspector() {
 function renderArrangement() {
   const arrangement = section('排列');
   const row = el('div', 'action-row'); row.append(button('置于顶层', '', () => reorderSelection(true)), button('置于底层', '', () => reorderSelection(false))); arrangement.append(row);
-  const actions = el('div', 'action-row'); actions.style.marginTop = '8px'; actions.append(button('复制副本', 'Ctrl+D', duplicateSelection), button('删除', 'Delete', deleteSelection, 'danger-button')); arrangement.append(actions);
+  const actions = el('div', 'action-row'); actions.style.marginTop = '8px'; actions.append(button('复制副本', shortcutLabel('Ctrl+D'), duplicateSelection), button('删除', 'Delete', deleteSelection, 'danger-button')); arrangement.append(actions);
 }
 function renderInteractions(selection) {
   if (window.YuandaAdvanced && Array.isArray(state?.project.variables)) { window.YuandaAdvanced.renderInteractions(); return; }
@@ -801,10 +828,48 @@ function renderInteractions(selection) {
   const help = section('小提示'); help.append(el('p', 'small-note', '想制作一个反馈按钮？先修改提示文字，等待 1000 毫秒，再修改为“已完成”。预览中会按这个顺序播放。'));
 }
 
+const agentCopyButtons = ['#copy-agent-toml', '#copy-agent-json', '#copy-agent-prompt'];
 function renderAgentStatus() {
-  const agent = state?.agent;
-  $('#agent-status').textContent = agent?.enabled ? `本地入口已就绪 · 已处理 ${agent.requests || 0} 次请求` : '本地入口暂未开启';
-  const dot = $('#agent-toggle .status-dot'); if (dot) dot.style.background = agent?.enabled ? 'var(--text)' : 'var(--muted)';
+  const agent = state?.agent, ready = agent?.enabled && agent.mcp;
+  const count = agent?.requests ? ` · 已收到 ${agent.requests} 次请求` : '';
+  $('#agent-status').textContent = ready
+    ? `本机入口已就绪${count} · 请在客户端核对连接`
+    : '本机入口未开启 · 仍可手动编辑和检查指令';
+  for (const selector of agentCopyButtons) $(selector).disabled = !ready;
+  const dot = $('#agent-toggle .status-dot'); if (dot) dot.style.background = ready ? 'var(--text)' : 'var(--text-muted)';
+}
+async function copyAgentSetup(button) {
+  const agent = await api.getAgentInfo();
+  if (!agent?.enabled || !agent.mcp) throw new Error('本机入口未开启，请重新打开原搭后再试。');
+  // Copy only the launcher and its arguments. The bridge reads its own connection file.
+  const {command, args} = agent.mcp;
+  const env = {ELECTRON_RUN_AS_NODE:agent.mcp.env.ELECTRON_RUN_AS_NODE};
+  let content;
+  if (button.id === 'copy-agent-toml') {
+    content = [
+      '[mcp_servers.yuanda]',
+      'command = ' + JSON.stringify(command),
+      'args = ' + JSON.stringify(args),
+      'enabled = true', '',
+      '[mcp_servers.yuanda.env]',
+      'ELECTRON_RUN_AS_NODE = ' + JSON.stringify(env.ELECTRON_RUN_AS_NODE)
+    ].join('\n');
+  } else if (button.id === 'copy-agent-json') {
+    content = JSON.stringify({mcpServers:{yuanda:{command,args,env}}}, null, 2);
+  } else {
+    content = '请只用原搭 MCP 只读核对当前工程。告诉我工程名、当前页、选区中的元件和版本号，不要修改、保存或导出。如果无法读取，请说明在哪一步失败。';
+  }
+  await navigator.clipboard.writeText(content);
+  document.querySelector('#agent-panel .copied')?.classList.remove('copied');
+  button.classList.add('copied');
+  setTimeout(() => button.classList.remove('copied'), 1800);
+}
+function containsAgentSecret(text) {
+  return /^\s*[a-f0-9]{64}\s*$/i.test(text) || /\bBearer\s+\S+|["']?\btoken\b["']?\s*[:=]\s*["']?\S+/i.test(text);
+}
+function rejectAgentSecret() {
+  clearReview();
+  $('#agent-validation').textContent = '请勿粘贴连接文件或令牌';
 }
 function toggleAgent(open = $('#agent-panel').hidden) {
   $('#agent-panel').hidden = !open; $('#agent-toggle').classList.toggle('active', open); $('#agent-toggle').setAttribute('aria-expanded', String(open));
@@ -814,6 +879,7 @@ async function reviewCommands() {
   try {
     clearReview();
     const source = $('#agent-commands').value, revision = state.revision;
+    if (containsAgentSecret(source)) return rejectAgentSecret();
     const parsed = JSON.parse(source);
     let commands = Array.isArray(parsed) ? parsed : parsed.commands;
     if (!Array.isArray(commands) || !commands.length) throw new Error('请提供非空的 commands 指令数组。');
@@ -839,7 +905,7 @@ function putAgentExample(kind) {
     const x = grid(Math.max(32, (page().width - 320) / 2)), y = grid(Math.max(32, (page().height - 200) / 2));
     const card = makeNode('rectangle', { name: 'Agent 添加的卡片', x, y, width: 320, height: 200, style: { fill: '#ffffff', stroke: '#dddddd', strokeWidth: 1, radius: 4 } });
     const title = makeNode('text', { name: '卡片标题', x: x + 24, y: y + 26, width: 270, height: 36, text: 'Agent 已添加这张卡片', style: { fontSize: 21, fontWeight: 500 } });
-    const note = makeNode('text', { name: '卡片说明', x: x + 24, y: y + 78, width: 270, height: 65, text: '双击可以改字，拖动可以换位置。\n按 Ctrl + Z 可撤销本次添加。', style: { fontSize: 14, color: '#666666' } });
+    const note = makeNode('text', { name: '卡片说明', x: x + 24, y: y + 78, width: 270, height: 65, text: '双击可以改字，拖动可以换位置。\n通过「编辑 → 撤销」可撤销本次添加。', style: { fontSize: 14, color: '#666666' } });
     commands = [card, title, note].map(node => ({ type: 'addNode', pageId, node }));
   }
   commands=scopedCommands(commands,captureContext());
@@ -852,7 +918,7 @@ async function applyReviewed() {
   try {
     await commandQueue;
     receiveState(await api.command({ commands: batch.commands, expectedRevision: batch.revision, label: 'Agent 工作台修改' }));
-    clearReview(); $('#agent-validation').textContent = '修改已应用，可以用撤销恢复。'; toast('整批修改已应用 · Ctrl + Z 可以撤销');
+    clearReview(); $('#agent-validation').textContent = '修改已应用，可以用撤销恢复。'; toast(shortcutLabel('整批修改已应用 · Ctrl + Z 可以撤销'));
   } catch (error) { clearReview(); fail(error); }
 }
 async function exportFile(kind) {
@@ -868,6 +934,18 @@ async function exportFile(kind) {
   } finally { busy = false; }
 }
 
+let fidelityHintShown = false;
+$('#fidelity-picker').addEventListener('click', async event => {
+  const fidelity = event.target.closest('button')?.dataset.fidelity;
+  if (!state || !fidelity || fidelity === (state.project.fidelity ?? 'high')) return;
+  const context = captureContext();
+  if (!await flushPendingEdits() || state.project.id !== context.projectId) return;
+  const ok = await queueCommands([{type:'setProjectFidelity',fidelity}], '切换项目保真度', context);
+  if (ok && fidelity !== 'high' && !fidelityHintShown) {
+    fidelityHintShown = true;
+    toast('新预览与导出网页将使用当前档位。切回高保真可查看原始样式。');
+  }
+});
 $('#new-project').addEventListener('click', () => invoke('newProject'));
 $('#open-project').addEventListener('click', () => invoke('openProject'));
 $('#save-project').addEventListener('click', async () => { const result = await invoke('saveProject'); if (result) toast('项目已保存到你的电脑'); });
@@ -900,16 +978,17 @@ $('#agent-review').addEventListener('click', reviewCommands);
 $('#agent-apply').addEventListener('click', applyReviewed);
 $('#agent-example-style').addEventListener('click', () => putAgentExample('style'));
 $('#agent-example-card').addEventListener('click', () => putAgentExample('card'));
-$('#copy-agent-info').addEventListener('click', async () => {
-  try {
-    const agent = await api.getAgentInfo();
-    const content = `请通过 yuanda MCP 直接编辑原搭当前项目。先调用 yuanda_get_state 与 yuanda_get_schema，再用 yuanda_apply_commands 提交带 expectedRevision 的整批修改；可以撤销、重做、保存及导出。\n\n未配置的本地客户端可使用以下 MCP 配置：\n${JSON.stringify({mcpServers:{yuanda:agent.mcp}},null,2)}\n\n只连接本机正在运行的原搭，不要公开连接文件或其中的临时令牌。`;
-    await navigator.clipboard.writeText(content); toast('连接说明已复制，可粘贴给本地 Agent');
-  } catch (error) { fail(error); }
+$('#agent-commands').addEventListener('paste', event => {
+  if (!containsAgentSecret(event.clipboardData?.getData('text/plain') || '')) return;
+  event.preventDefault();
+  rejectAgentSecret();
 });
+for (const selector of agentCopyButtons) {
+  $(selector).addEventListener('click', event => copyAgentSetup(event.currentTarget).catch(fail));
+}
 $('#dialog-close').addEventListener('click', () => $('#message-dialog').close());
 $('#dialog-ok').addEventListener('click', () => $('#message-dialog').close());
-$('#help-button').addEventListener('click', () => showDialog('原搭 · 快速上手', '① 点击上方的矩形、文字、按钮等工具，添加元件。\n② 拖动元件移动，拖动绿色手柄调整大小；右栏可以精确修改。\n③ 双击文字即可编辑，按 Ctrl + Enter 完成。\n④ 点击「交互」为元件设置点击动作，再点右上角「预览」体验。\n⑤ 点击「保存」保留可编辑项目，点击「导出」制作独立 HTML。\n\n常用快捷键\nCtrl + S 保存　Ctrl + O 打开\nCtrl + Z 撤销　Ctrl + Shift + Z 重做\nCtrl + C / V 复制、粘贴　Ctrl + D 复制副本\nShift + 点击 多选　Delete 删除\n方向键移动 1 像素，Shift + 方向键移动 10 像素\nCtrl + 滚轮缩放，点击缩放百分比适应窗口\n\nAgent 工作台可以检查和应用本地指令，与手动编辑共享同一份项目和撤销记录。'));
+$('#help-button').addEventListener('click', () => showDialog('原搭 · 快速上手', shortcutLabel('① 点击上方的矩形、文字、按钮等工具，添加元件。\n② 拖动元件移动，拖动绿色手柄调整大小；右栏可以精确修改。\n③ 双击文字即可编辑，按 Ctrl + Enter 完成。\n④ 点击「交互」为元件设置点击动作，再点右上角「预览」体验。\n⑤ 点击「保存」保留可编辑项目，点击「导出」制作独立 HTML。\n\n常用快捷键\nCtrl + S 保存　Ctrl + O 打开\nCtrl + Z 撤销　Ctrl + Shift + Z 重做\nCtrl + C 复制　Ctrl + V 粘贴　Ctrl + D 复制副本\nShift + 点击 多选　Delete 删除\n方向键移动 1 像素，Shift + 方向键移动 10 像素\nCtrl + 滚轮缩放，点击缩放百分比适应窗口\n\nAgent 工作台可以检查和应用本地指令，与手动编辑共享同一份项目和撤销记录。')));
 $('#board').addEventListener('pointerdown', event => {
   if (event.button !== 0 || event.target.closest('.design-node,.resize-handle,.inline-editor')) return;
   event.preventDefault(); $('#canvas-viewport').focus({ preventScroll: true });
@@ -926,6 +1005,7 @@ $('#canvas-viewport').addEventListener('pointerdown', event => {
 document.addEventListener('pointermove', pointerMove);
 document.addEventListener('pointerup', pointerUp);
 document.addEventListener('pointercancel', cancelPointer);
+$('#canvas-viewport').addEventListener('scroll', refreshPointerPreview, { passive: true });
 $('#canvas-viewport').addEventListener('wheel', event => {
   if (event.ctrlKey || event.metaKey) { event.preventDefault(); setZoom(zoom * (event.deltaY < 0 ? 1.08 : 1 / 1.08)); }
 }, { passive: false });
@@ -964,17 +1044,19 @@ document.addEventListener('keydown', event => {
 });
 
 window.YuandaEditor = {
+  shortcutLabel,
   getState: () => state, getPage: page, getSelection: () => ({ pageId, nodeIds: [...selected] }),
   getRawPage:rawPage,getEditingContext:()=>readingContext||captureContext(),captureContext,getViewModel:()=>viewModel,setEditingView,setEditingScope,
   getEditingTarget, openPage, openComponent,
   getNodes: selectedNodes, getZoom: () => zoom, command: queueCommands, select: setSelection,
+  validate: (commands,context,expectedRevision)=>api.validateCommands({commands:scopedCommands(commands,context),expectedRevision}),
   insert: insertNode, makeNode, editText, setZoom, fitPage, point: pointOnBoard, toast, showDialog,
   copy:()=>pendingClipboardCopy=copySelection(),cut:cutSelection,paste:pasteCurrentSource,duplicate:duplicateSelection,remove:deleteSelection,
   align:alignSelection,distribute:distributeSelection,arrangementCount,layer:layerSelection,reorder:reorderSelection,exportFile,importImage,
   refresh: () => { render(); changed(); }, flush: () => commandQueue, flushPendingEdits, invoke
 };
-if (!api) showDialog('请从桌面程序打开', '这个界面需要原搭桌面程序提供本地保存和编辑能力。请双击“原搭.exe”打开。');
+if (!api) showDialog('请从桌面程序打开', '这个界面需要原搭桌面程序提供本地保存和编辑能力。请打开原搭桌面应用（Mac 为原搭.app，Windows 为原搭.exe）。');
 else {
   api.onState(receiveState);
-  Promise.all([api.getState(),viewModelReady,styleRendererReady,pageTreeReady]).then(([next])=>{receiveState(next);try{const saved=JSON.parse(localStorage.getItem('yuanda.pendingTextDraft'));if(saved&&typeof saved.text==='string')retainTextDraft(saved,saved.text);}catch{}}).catch(error => showDialog('原搭未能打开项目', error.message));
+  Promise.all([api.getState(),viewModelReady,styleRendererReady,pageTreeReady]).then(([next])=>{receiveState(next);try{const saved=JSON.parse(localStorage.getItem('yuanda.pendingTextDraft'));if(saved&&typeof saved.text==='string')retainTextDraft(saved,saved.text);}catch{} window.YuandaStart.auto(next);}).catch(error => showDialog('原搭未能打开项目', error.message));
 }

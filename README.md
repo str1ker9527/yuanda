@@ -1,75 +1,76 @@
-# 原搭 · Yuanda
+# 原搭 Yuanda
 
-**可以用鼠标编辑，也可以由 AI Agent 直接读写的桌面原型工具。**
+**一款面向产品经理的开源桌面原型工具。** 在画布上搭页面、配交互，也可以让 Codex 通过 MCP 修改同一份工程。评审时，把原型导出成一个能离线操作的 HTML 文件。
 
-原搭使用原创文档模型和交互运行器，把页面设计、桌面编辑、可撤销的 Agent 修改和独立 HTML 交付连接起来。它参考成熟原型工具的工作流，目标是持续覆盖 Axure 的核心能力；当前仍是开发预览项目，不能视为完整替代品。
+[试玩指南](docs/试玩指南.md) · [Mac 与 Windows 开发环境](docs/MAC_DEVELOPMENT.md) · [连接 AI](docs/Agent接入.md) · [能力清单](docs/FEATURE_MATRIX.md) · [路线图](docs/ROADMAP.md) · [MIT](LICENSE)
 
-Yuanda is an independently implemented desktop prototyping editor with a shared command model for people and local AI agents. It supports editable projects, interactive HTML export, and a limited native RP export subset. The current preview targets Windows. See the [feature matrix](docs/FEATURE_MATRIX.md), [architecture](docs/ARCHITECTURE.md), and [contribution guide](docs/CONTRIBUTING.md).
+![原搭 Mac 编辑器打开周末放映室，画布上选中确认座位按钮，左侧是页面和元件库，右侧可调整样式及交互](docs/images/editor.png)
 
-## 能做什么
+Yuanda is an open-source desktop prototyping tool for macOS and Windows. Build interactions visually, edit the same project with an optional MCP client, and share a single offline HTML file. The current build is a development preview.
 
-- **桌面编辑**：页面与文件夹混合树、概览、标签与画廊，菜单和右键，多选、组合、锁定、层级、标尺、网格、本页/项目参考线和吸附；库拖入预览与落点一致，面板可在主窗口内移动、合并与停靠。
-- **可复用设计**：16 种基础/容器元件，共享样式、母版和实例、自有本地元件库、自适应视图、图片与矢量编辑。
-- **交互原型**：事件、条件分支、变量和顺序动作；动态面板、数据列表的筛选/排序/分页，以及表单和跨页交互。
-- **Agent 直接控制**：标准 MCP 读取实际工程、预检、批量修改、选择、撤销、保存和导出；与鼠标编辑共用版本检查和历史。
-- **交付文件**：完整可编辑 `.yuanda`、自有库 `.yuandalib`、独立交互 `.html`，以及支持子集内的原生 `.rp`。
+## 先试一次选座
 
-完整范围与差距见 [162 项能力清单](docs/FEATURE_MATRIX.md)。当前版本 **0.2.0-preview.11** 增加项目全局参考线和统一拖入吸附：Windows 上 12 组相关回归、模型/接口 424 项、成品桌面 19 项、成品 MCP 20 项通过，897 个成品文件与源码一致。本轮按变更范围验证，没有重跑全部检查入口；范围与 64 份固定源码哈希见 [发布记录](docs/RELEASE_NOTES.md) 和 [验证摘要](docs/verification-preview.11.json)。
+只想看交互的话，下载 [周末放映室.html](exports/周末放映室.html) 后用浏览器打开。GitHub 文件页显示源码时，点右上方的下载按钮。体验这个虚构场次无需安装原搭，也不需要 AI 账号。
 
-## 从源码运行
+1. 直接点「确认座位」，看看未选座时的提示。深色座位已售，点它不会选中。
+2. 选 C 排 5 号，底部会显示 C5。再点一次可取消，点其他空位可换座。
+3. 确认后，入场券会显示刚才的座位。点「返回选座」，换一个座位再试。
 
-安装 Node.js **22.12.0 或更新版本**及随附 npm。打开终端，进入下载或克隆的仓库根目录：
+![导出的独立网页，影厅中已选 C5，底部显示相同的座号](docs/images/preview.png)
 
-```text
+想改这个原型，打开配套的 [周末放映室.yuanda](samples/yuanda/周末放映室.yuanda)。海报里的灯塔、落日和海岸线都是画布元件。选中「确认座位」，在右侧「交互」中查看条件分支，修改按钮文案后点「预览」即可再走一遍流程。
+
+## 在电脑上编辑
+
+准备 **Node.js 22.12.0 或更新版本**及 npm，下载或克隆完整源码，在仓库根目录执行以下命令。首次安装需要联网下载依赖。
+
+```sh
 node scripts/setup.mjs
-npm test
 npm start
 ```
 
-安装和首次运行需要下载依赖；缓存放在项目内。`npm start` 打开独立桌面窗口，不需要部署网站。`npm test` 是模型与接口检查，不等于全量桌面验收。
+第一次打开可以直接点「试用交互」。关闭预览即可编辑示例副本，首次保存时再选文件名。想从简单的流程开始，点「从两页跳转开始」试做活动预约。稍后可从「帮助 → 开始与示例」返回。Mac 用 `⌘O` 打开、`⌘S` 保存，Windows 用 `Ctrl+O`、`Ctrl+S`。
 
-当前版本面向 **Windows**。从源码运行 `npm run build` 后，在生成的版本目录内双击 `原搭.exe`。运行时请保留整个目录；便携程序无需另装 Node.js。
+| 还想试什么 | 打开示例 | 可以动手改的地方 |
+| --- | --- | --- |
+| 表单和条件反馈 | [原搭体验](samples/yuanda/原搭体验-0.2.yuanda) | 在「交互实验室」检查空输入和正常提交两种结果 |
+| 数据列表 | [层级与分页](samples/yuanda/层级与分页体验.yuanda) | 在行内输入备注，切换分页，试试筛选和标记 |
+| 复用设计 | [自适应与母版](samples/yuanda/自适应与母版体验.yuanda) | 改一处母版，观察实例和不同宽度下的变化 |
+| 页面组织 | [页面目录](samples/yuanda/页面目录体验.yuanda) | 把页面移入另一目录，预览原来的跳转 |
 
-打开 `samples/yuanda/原搭体验-0.2.yuanda`，可体验三页原创演示。更多样本及每一步在哪个窗口操作，见 [试玩指南](docs/试玩指南.md)。
+### 把手头的素材变成原型
 
-页面目录示例是 `samples/yuanda/页面目录体验.yuanda`：在原搭「打开」载入，即可体验嵌套目录、拖动归类与跨页跳转；独立演示见 `exports/页面目录体验.html`。项目全局参考线的入口和范围见 [试玩指南第 19 节](docs/试玩指南.md#19-让多页共用一组参考线)。
+- **从表单开始。** 在「文件」菜单里选择「从 HTML 导入表单」，试试[阅览室预约](samples/forms/阅览室预约.html)。Mac 也可以选择「从截图识别表单」，用[预约工作坊](samples/forms/预约工作坊.png)核对识别结果。每次确认都会新增一页，文字、输入框和按钮可分开修改。脚本、校验和提交逻辑需要自己补充。
+- **先看流程，再看细节。** 点击顶部「低、中、高」切换保真度。同一工程可以用灰阶演示流程，再切回原有颜色。手改与交互保留，预览和离线网页跟随当前档位。
 
-## 让 Agent 直接操作
+### 让 Codex 帮你修改
 
-保持原搭窗口打开，在支持 MCP 的客户端配置本地原搭服务，再让 Agent 读取 `yuanda_get_state` 和 `yuanda_get_schema`。它可携带 `expectedRevision` 提交整批修改；原搭画布同步变化，用户可以整批撤销。
+只改一句话时，在 Mac 普通页面单选一个纯文字或按钮，从「编辑 → 用助手改写选中文字」打开内置助手。发送前请核对原文。此操作使用本机已登录的 Codex 联网生成建议，可能消耗额度。确认后才改动选区。
 
-详细配置、工具列表与窗口步骤见 [Agent 接入](docs/Agent接入.md)。接口不要求手工粘贴 JSON，也不内置模型账号或云端聊天服务。连接文件含临时令牌，不要提交或分享。
+手工编辑、保存和预览可以独立完成。需要 AI 时，打开原搭顶部的「Agent 工作台」，按 [MCP 接入指南](docs/Agent接入.md) 配置本地客户端。在放映室工程的副本里选中「确认座位」，然后在 Codex 中试试这条指令。
 
-本版 Agent 契约是 schemaRevision 13，增加项目参考线命令。维护会话已成功读取实际新版窗口状态和契约；写入由隔离的成品 MCP 检查验证，没有为连接检查修改用户工程。其他电脑仍需配置并确认连接，旧窗口不会自动获得新能力。
+> 读取原搭的当前页和选区。只把选中的按钮改成“查看入场券”，保留样式、位置、未选座提示和跳转规则。先预检，通过后整批提交，回读结果。不要保存或导出。
 
-## 重要边界
+回到原搭查看修改，按一次撤销即可恢复。也可以从需求描述或 PRD 开始，参阅 [Codex 原型对话示例](docs/Codex原型对话.md)和[如何审查遗漏的业务规则](docs/业务遗漏确认.md)。外部模型可能收到工程内容和本机路径，请使用适合分享的素材。不要公开连接文件、令牌或运行目录。
 
-| 项目 | 当前范围 |
-| --- | --- |
-| RP 互通 | 支持矩形、文字、按钮、多页、静态 PNG 和单个无条件单击跳页；页面文件夹、非空项目参考线及其他复杂内容明确拒绝。没有通用 RP 导入器或完整双向往返。 |
-| 工程保存 | `.yuanda` 保留全部原搭编辑数据；不要只留 RP/HTML 后删除工程。 |
-| 验证 | 基础 RP 曾有人工打开、编辑、保存、预览及重开验证；后续图片与跳页的结构检查不等于所有 Axure 版本实测。 |
-| 桌面与云端 | 当前面板浮动限主窗口；应用内团队协作、云评审和完整 RPLIB 兼容尚未实现。 |
+## 文件与兼容性
 
-## 文档与开发
+- **继续编辑**请保留 `.yuanda`，自建元件库可以保存为 `.yuandalib`。
+- **交给别人体验**可导出单文件 HTML。页面内容和资源随网页一起分享，导出前请检查敏感信息。
+- **Axure `.rp` 基础导出**　切到高保真后，可将多页原型中的矩形、文字、按钮、静态 PNG 和无条件单击跳页导出为 `.rp` 文件。[示例工程](samples/rp-agent-demo-20261015-v2/原搭-图片与跳转演示.yuanda)和[导出的 RP 文件](samples/rp-agent-demo-20261015-v2/原搭-图片与跳转演示.rp)已通过[文件结构检查](docs/开发接口约定.md#axure-rp-导出)。本版未在 Axure 客户端实测。当前支持单向导出，继续编辑请保留 `.yuanda` 原工程。
 
-- [项目说明](docs/PROJECT_OVERVIEW.md) · [试玩指南](docs/试玩指南.md) · [Agent 接入](docs/Agent接入.md)
-- [架构](docs/ARCHITECTURE.md) · [接口约定](docs/开发接口约定.md) · [文件说明](docs/文件说明.md)
-- [能力清单](docs/FEATURE_MATRIX.md) · [路线图](docs/ROADMAP.md) · [继续开发交接](docs/CONTINUE_DEVELOPMENT.md)
-- [贡献指南](docs/CONTRIBUTING.md) · [安全说明](docs/SECURITY.md)
+当前源码为 **0.2.0-preview.13** 开发预览版。可在目标平台执行 `npm run build` 生成本机开发包。Mac 使用临时签名，尚未做 Developer ID 分发签名和 Apple 公证。请保留整个可写版本目录。各平台实测范围见 [版本记录](docs/RELEASE_NOTES.md)。
 
-```text
+## 参与开发
+
+```sh
+npm test
+node scripts/test-source-exports.mjs
 npm run test:all
-npm run build
-node scripts/test-desktop.mjs --portable
-node scripts/test-agent-mcp-desktop.mjs --portable
-node scripts/verify-release.mjs
 ```
 
-完整检查覆盖模型、隔离桌面、HTML 与示例；成品检查和字节核对另行执行。检查范围、替身和未验证平台必须如实记录。源码 ZIP 可用 `python scripts/package-source.py` 生成，按白名单收录原创代码、文档、测试和自有样本。
+第一条运行模型和接口测试。第二条核对示例与当前导出器。最后一条会启动多个隔离的 Electron 窗口并重新生成部分演示文件，建议使用干净的源码副本。测试、打包和署名要求见 [贡献指南](docs/CONTRIBUTING.md)。
 
-## 开源与来源
+[架构](docs/ARCHITECTURE.md) · [开发接口](docs/开发接口约定.md) · [文件说明](docs/文件说明.md) · [开发交接](docs/CONTINUE_DEVELOPMENT.md) · [安全与隐私](docs/SECURITY.md) · [项目说明](docs/PROJECT_OVERVIEW.md)
 
-原创应用采用 [MIT 许可证](LICENSE)。第三方依赖保留各自许可证。公开源码不包含 Axure 程序、反编译产物、内置素材库或私有运行脚本；Axure 名称仅用于说明兼容目标，不表示关联或官方认可。
-
-项目仓库：[str1ker9527/yuanda](https://github.com/str1ker9527/yuanda)。这是持续开发的预览项目，源码验证不表示完整兼容或正式稳定版。欢迎提供去除个人信息的复现样本，或按能力编号讨论和贡献。
+应用与自有示例采用 [MIT 许可证](LICENSE)，第三方依赖保留各自许可证。原搭是独立项目，与 Axure 无隶属或授权关系。仓库不含 Axure 程序、反编译产物或商业元件库。

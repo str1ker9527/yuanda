@@ -37,7 +37,7 @@ function validateStyle(style) { validateWidgetStyle(style, { keys, string, numbe
 /** 完整验证文档；成功返回 true，失败抛带 code 的 Error，不修改输入。 */
 export function validateProject(project) {
   project = normalizeDesignProject(project);
-  keys(project, PROJECT_KEYS, '项目');
+  keys(project, Object.hasOwn(project ?? {}, 'fidelity') ? [...PROJECT_KEYS, 'fidelity'] : PROJECT_KEYS, '项目');
   if (project.format !== 'yuanda' || project.version !== 1) fail('不是受支持的原搭 1 版项目');
   id(project.id, '项目 ID'); string(project.name, '项目名称', 200, 1);
   array(project.pages, '页面', 100);
@@ -268,7 +268,7 @@ export const COMPONENT_EDIT_COMMANDS = Object.freeze([
   'clearStyleOverrides','applyStyleSnapshot','updateStyleFromNode','setNodeDefaultStyleSet',
   'viewCommands','moveNodes','setNodesPlaced','setComponentInstanceView','setViewOverride','clearViewOverride','clearInstanceViewOverride',
   'duplicatePanelState','reorderPanelState','setPanelOptions','insertLibraryItem',
-  'reparentItems','groupItems','resizeGroup','setRepeaterPagination','setRepeaterMarks','importRepeaterData',
+  'reparentItems','groupItems','resizeGroup','setRepeaterRetention','setRepeaterPagination','setRepeaterMarks','importRepeaterData',
   'addNode', 'updateNode', 'removeNodes', 'reorderNode', 'duplicateNodes', 'pasteFragment', 'updatePage', 'setPageGuides', 'applyStyle',
   'groupNodes', 'ungroup', 'moveGroup', 'lockGroup', 'insertComponent', 'detachComponent', 'setComponentOverride', 'clearComponentOverride',
   'createDynamicPanel', 'createRepeater', 'addPanelState', 'updatePanelState', 'assignPanelNodes', 'removePanelState', 'setInitialPanelState', 'moveContainer',

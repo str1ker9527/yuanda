@@ -1,4 +1,5 @@
 /** Real Chromium integration for the generated offline HTML. Uses only this test's own window. */
+import { typeSelectOption } from './offscreen-select.mjs';
 import { app, BrowserWindow } from 'electron';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -98,14 +99,16 @@ async function run() {
     win.webContents.sendInputEvent({ type: 'mouseMove', ...point }); win.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 }); win.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 }); await delay(60);
   };
   const key = async keyCode => { keyCode = ({ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right'})[keyCode] || keyCode; win.webContents.sendInputEvent({ type: 'keyDown', keyCode }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode }); await delay(30); };
-  const fill = async (target, value) => { await click(target); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers: ['control'] }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers: ['control'] }); await waitFor(() => js(`(() => {const outer=document.querySelector(${JSON.stringify(target)}),n=outer.matches('input,textarea,select')?outer:outer.querySelector('.yuanda-native-control');return document.activeElement===n&&n.selectionStart===0&&n.selectionEnd===n.value.length;})()`)); await win.webContents.insertText(value); await delay(40); };
+  const fill = async (target, value) => { await click(target); if (process.platform === 'darwin') win.webContents.selectAll(); else for (const type of ['keyDown','keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'A', modifiers: ['control'] }); await waitFor(() => js(`(() => {const outer=document.querySelector(${JSON.stringify(target)}),n=outer.matches('input,textarea,select')?outer:outer.querySelector('.yuanda-native-control');return document.activeElement===n&&n.selectionStart===0&&n.selectionEnd===n.value.length;})()`)); await win.webContents.insertText(value); await delay(40); };
   await js(`window.__testEvents=[];for(const type of ['click','keydown','change'])document.addEventListener(type,event=>window.__testEvents.push({type,key:event.key,target:event.target.dataset.nodeId||event.target.closest('[data-node-id]')?.dataset.nodeId||event.target.id,value:event.target.value}),true)`);
   const check = async (name, task) => { try { await task(); checks.push({ name, ok: true }); } catch (error) { checks.push({ name, ok: false, error: error.stack, events: await js('window.__testEvents.splice(0)') }); } };
   await check('native-input-variable-binding', async () => { await click(selector('input')); await win.webContents.insertText('小原'); await waitFor(async () => await text('bound-name') === '你好：小原'); assert.equal(await js(`document.querySelector('${selector('textarea')} >.yuanda-native-control').value`), '第一行\n第二行'); });
   await check('checkbox-radio-select-table', async () => {
     await click(selector('checkbox') + ' input'); assert.equal(await js(`document.querySelector('${selector('result')}').hidden`), false);
     await click(selector('radio-b') + ' input'); assert.equal(await js(`document.querySelector('${selector('radio-a')} input').checked`), false); assert.equal(await js(`document.querySelector('${selector('radio-b')} input').checked`), true);
-    await click(selector('select')); await key('ArrowDown'); await key('Enter'); await waitFor(async () => await text('result') === '二');
+    if (process.platform === 'darwin') await typeSelectOption(win.webContents, selector('select') + ' select', '二');
+    else { await click(selector('select')); await key('ArrowDown'); await key('Enter'); }
+    await waitFor(async () => await text('result') === '二');
     assert.equal(await js(`document.querySelector('${selector('table')} td').textContent`), '<安全文字>'); assert.equal(await js(`document.querySelector('${selector('table')} 安全文字')`), null);
   });
   await check('conditions-variables-state-styles-disabled', async () => {

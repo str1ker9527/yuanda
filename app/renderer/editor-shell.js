@@ -8,7 +8,7 @@ let menus=[],activeMenu=null,opener=null,stamp=null,menuContext=null;
 const selected=()=>E.getNodes(),has=()=>selected().length>0;
 const editable=()=>has()&&selected().every(n=>!isHierarchyLocked(E.getPage(),n.id));
 const visibilityEditable=()=>editable()&&!E.getPage().groups.some(g=>g.componentId&&g.nodeIds.some(id=>E.getSelection().nodeIds.includes(id)));
-const item=(id,label,run,key='',enabled=true)=>({id,label,run,key,enabled});
+const item=(id,label,run,key='',enabled=true)=>({id,label,run,key:E.shortcutLabel(key),enabled});
 const sep=()=>({separator:true});
 const submenu=(id,label,children,enabled=true)=>({id,label,children,enabled});
 const toggle=(key,label)=>({...item(`toggle-${key}`,label,()=>window.YuandaWorkspace.toggle(key)),checked:!!window.YuandaWorkspace?.preferences()[key]});
@@ -56,8 +56,8 @@ function gridItems(){return [toggle('grid','显示网格'),toggle('snapGrid','�
 function insertItems(){return [['rectangle','矩形'],['ellipse','椭圆'],['text','文字'],['button','按钮'],['input','输入框'],['textarea','多行文本框'],['checkbox','复选框'],['radio','单选按钮'],['select','下拉列表'],['line','线段'],['table','表格'],['dynamicPanel','动态面板'],['repeater','数据列表']].map(([type,name])=>item(`insert-${type}`,name,()=>E.insert(type,menuContext?.point||{})));}
 function menuItems(name){
   switch(name){
-    case 'file':return [item('new','新建项目',()=>E.invoke('newProject'),'Ctrl+N'),item('open','打开原搭工程…',()=>E.invoke('openProject'),'Ctrl+O'),sep(),item('save','保存',()=>E.invoke('saveProject'),'Ctrl+S'),item('save-as','另存为…',()=>E.invoke('saveProjectAs'),'Ctrl+Shift+S'),sep(),item('export-rp','导出 Axure .rp…',()=>E.exportFile('exportRp')),item('export-html','导出可交互 HTML…',()=>E.exportFile('exportHtml'))];
-    case 'edit':return [item('undo','撤销',()=>E.invoke('undo'),'Ctrl+Z',E.getState()?.canUndo),item('redo','重做',()=>E.invoke('redo'),'Ctrl+Shift+Z',E.getState()?.canRedo),sep(),...clipboardItems(),sep(),item('select-all','全选',()=>E.select(E.getPage().nodes.map(n=>n.id)),'Ctrl+A'),item('deselect','取消选择',()=>E.select([]),'Esc',has())];
+    case 'file':return [item('new','新建项目',()=>E.invoke('newProject'),'Ctrl+N'),item('open','打开原搭工程…',()=>E.invoke('openProject'),'Ctrl+O'),sep(),item('save','保存',()=>E.invoke('saveProject'),'Ctrl+S'),item('save-as','另存为…',()=>E.invoke('saveProjectAs'),'Ctrl+Shift+S'),sep(),item('import-screenshot','从截图识别表单…',()=>window.YuandaScreenshot.open()),item('import-html-form','从 HTML 导入表单…',()=>window.YuandaHtmlImport.open()),sep(),item('export-rp','导出 Axure .rp…',()=>E.exportFile('exportRp')),item('export-html','导出可交互 HTML…',()=>E.exportFile('exportHtml'))];
+    case 'edit':return [item('assistant-selection','用助手改写选中文字…',()=>window.YuandaAssistant.open()),sep(),item('undo','撤销',()=>E.invoke('undo'),'Ctrl+Z',E.getState()?.canUndo),item('redo','重做',()=>E.invoke('redo'),'Ctrl+Shift+Z',E.getState()?.canRedo),sep(),...clipboardItems(),sep(),item('select-all','全选',()=>E.select(E.getPage().nodes.map(n=>n.id)),'Ctrl+A'),item('deselect','取消选择',()=>E.select([]),'Esc',has())];
     case 'view':return [toggle('rulers','显示标尺'),submenu('grid','网格',gridItems()),submenu('guides','参考线',guideItems()),submenu('snapping','吸附',[toggle('snapping','启用吸附'),toggle('snapGrid','吸附到网格'),toggle('snapGuides','吸附到参考线'),toggle('snapWidgets','吸附到元件'),item('snap-settings','吸附设置…',()=>window.YuandaWorkspace.dialog('snap'))]),sep(),
       item('zoom-100','实际大小 · 100%',()=>E.setZoom(1)),item('zoom-fit','适应窗口',()=>E.fitPage()),item('zoom-in','放大',()=>E.setZoom(E.getZoom()+.1),'Ctrl++'),item('zoom-out','缩小',()=>E.setZoom(E.getZoom()-.1),'Ctrl+-'),sep(),
       submenu('panels','功能面板',Object.entries(panelNames).map(([id,label])=>{const shown=!window.YuandaDock.getLayout().panels[id]?.hidden;return {...item(`panel-${id}`,label,()=>shown?window.YuandaDock.hide(id):window.YuandaDock.show(id)),checked:shown};})),
@@ -66,7 +66,7 @@ function menuItems(name){
     case 'arrange':return arrangement();
     case 'project':return [item('add-page','添加页面',()=>$('#add-page').click()),item('add-folder','添加文件夹',()=>window.YuandaNavigation.addFolder()),item('gallery','页面与母版总览',()=>window.YuandaNavigation.showGallery()),sep(),item('variables','全局变量…',()=>window.YuandaAdvanced.manageVariables()),item('views','自适应视图…',()=>window.YuandaAdvanced.manageViews()),item('shared-styles','共享样式…',()=>window.YuandaStyle.manageShared()),item('default-styles','默认元件样式…',()=>window.YuandaStyle.manageDefaults()),sep(),item('agent','Agent 工作台',()=>$('#agent-toggle').click())];
     case 'publish':return [item('preview','预览当前项目',()=>E.exportFile('preview'),'F5'),item('export-html','导出可交互 HTML…',()=>E.exportFile('exportHtml')),item('export-rp','导出 Axure .rp…',()=>E.exportFile('exportRp'))];
-    case 'help':return [item('quick-help','快速上手',()=>$('#help-button').click()),item('workspace-help','工作区操作说明',()=>E.showDialog('工作区操作','从元件库按住拖到画布，可看到实际元件轮廓。\n右键画布或元件，可复制、组合、排列、锁定。\n从标尺拖出参考线，双击参考线可精确设置位置。\n拖动面板标签，在蓝色停靠预览上松手。拖动时按 Esc 取消。\n菜单“视图”中可以设置网格、吸附及恢复默认面板布局。')),item('about','关于原搭',()=>E.showDialog('原搭',`版本 ${E.getState()?.appVersion||'开发版'}\n原创桌面原型编辑器 · 本地文件与 Agent 共用编辑能力。\nAxure 兼容功能仍在逐项扩充。`))];
+    case 'help':return [item('start','开始与示例…',()=>window.YuandaStart.show()),item('quick-help','快速上手',()=>$('#help-button').click()),item('workspace-help','工作区操作说明',()=>E.showDialog('工作区操作','从元件库按住拖到画布，可看到实际元件轮廓。\n右键画布或元件，可复制、组合、排列、锁定。\n从标尺拖出参考线，双击参考线可精确设置位置。\n拖动面板标签，在蓝色停靠预览上松手。拖动时按 Esc 取消。\n菜单“视图”中可以设置网格、吸附及恢复默认面板布局。')),item('about','关于原搭',()=>E.showDialog('原搭',`版本 ${E.getState()?.appVersion||'开发版'}\n原创桌面原型编辑器 · 本地文件与 Agent 共用编辑能力。\nAxure 兼容功能仍在逐项扩充。`))];
     default:return [];
   }
 }
@@ -95,7 +95,7 @@ const quick=el('div','desktop-quick-actions');quick.setAttribute('aria-label','�
 for(const id of ['new-project','open-project','save-project','undo','redo'])quick.append($(`#${id}`));$('.brand').after(quick);
 const oldGroup=$('.toolbar > .toolgroup');if(oldGroup&&!oldGroup.children.length){oldGroup.nextElementSibling?.classList.contains('toolbar-divider')&&oldGroup.nextElementSibling.remove();oldGroup.remove();}
 for(const [id,label,paths]of [['new-project','新建项目 Ctrl+N','M5 3h9l5 5v13H5zM14 3v5h5M9 14h6M12 11v6'],['open-project','打开工程 Ctrl+O','M3 7V4h6l3 3h9v3M3 7h18l-3 13H3z'],['save-project','保存 Ctrl+S','M4 3h14l3 3v15H3V3zM7 3v6h10V3M7 21v-8h10v8']]){
-  const b=$(`#${id}`);b.replaceChildren();const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','icon');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',paths);svg.append(p);b.append(svg);b.title=label;b.setAttribute('aria-label',label);
+  const b=$(`#${id}`);b.replaceChildren();const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','icon');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',paths);svg.append(p);b.append(svg);b.title=E.shortcutLabel(label);b.setAttribute('aria-label',b.title);
 }
 function contextMenu(event){
   if(!E.getState()||event.target.closest('input,textarea,select,[contenteditable="true"],dialog'))return;

@@ -1,3 +1,4 @@
+import { typeSelectOption } from './offscreen-select.mjs';
 import { electronExecutable } from './platform-runtime.mjs';
 /** Isolated offscreen Electron regression; all user interactions use trusted input. */
 import path from 'node:path';
@@ -43,7 +44,20 @@ if (!process.versions.electron) {
     const rect = async selector => js(`(() => { const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw new Error('缺少 ${selector.replaceAll("'", '')}');const r=el.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),left:r.left,top:r.top,width:r.width,height:r.height}; })()`);
     const click = async selector => { const p = await rect(selector); assert(await js(`document.querySelector(${JSON.stringify(selector)}).contains(document.elementFromPoint(${p.x},${p.y}))`), `目标被遮挡 ${selector}`); win.webContents.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y }); win.webContents.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button: 'left', clickCount: 1 }); win.webContents.sendInputEvent({ type: 'mouseUp', x: p.x, y: p.y, button: 'left', clickCount: 1 }); await delay(100); };
     const key = async (keyCode, modifiers = []) => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); await delay(100); };
-    const drag = async (selector, to) => { const from = await rect(selector); win.webContents.sendInputEvent({ type: 'mouseMove', x: from.x, y: from.y }); win.webContents.sendInputEvent({ type: 'mouseDown', x: from.x, y: from.y, button: 'left', clickCount: 1 }); for (let step = 1; step <= 10; step++) { win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(from.x + (to.x - from.x) * step / 10), y: Math.round(from.y + (to.y - from.y) * step / 10), button: 'left' }); await delay(20); } win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(to.x), y: Math.round(to.y), button: 'left', clickCount: 1 }); await delay(200); };
+    const drag = async (selector, to) => {
+      const from = await rect(selector);
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: from.x, y: from.y });
+      win.webContents.sendInputEvent({ type: 'mouseDown', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+      // Allow the offscreen renderer to process the press and the final drop target in separate frames.
+      if (process.platform === 'darwin') await delay(60);
+      for (let step = 1; step <= 10; step++) {
+        win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(from.x + (to.x - from.x) * step / 10), y: Math.round(from.y + (to.y - from.y) * step / 10), button: 'left' });
+        await delay(20);
+      }
+      if (process.platform === 'darwin') await delay(60);
+      win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(to.x), y: Math.round(to.y), button: 'left', clickCount: 1 });
+      await delay(200);
+    };
     await win.loadFile(path.join(root, 'app/renderer/index.html')); win.webContents.focus();
     await wait(() => js('!!window.YuandaNavigation && !!window.YuandaEditor.getState()'), '模块就绪');
     await delay(250);
@@ -64,7 +78,8 @@ if (!process.versions.electron) {
     });
     await check('theme-toolbar-preferences-save-without-document-changes', async () => {
       const before = JSON.stringify(engine.getSnapshot()); await click('#workspace-settings');
-      await click('[aria-label="编辑器外观"]'); await key('End'); await key('Enter');
+      if (process.platform === 'darwin') await typeSelectOption(win.webContents, '[aria-label="编辑器外观"]', 'dark');
+      else { await click('[aria-label="编辑器外观"]'); await key('End'); await key('Enter'); }
       await wait(() => js("document.documentElement.dataset.editorTheme==='dark'"), '深色外观');
       await click('[aria-label="显示工具名称"]'); await click('[aria-label="显示 矩形"]');
       assert(await js("document.querySelector('.toolbar').classList.contains('hide-tool-labels')")); assert(await js("document.querySelector('[data-insert=rectangle]').hidden"));

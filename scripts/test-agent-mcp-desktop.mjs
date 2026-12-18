@@ -13,6 +13,20 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const reportName = 'agent-smoke-result.json';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+// On macOS, a hidden renderer can be ready before Viz has a frame to copy.
+async function capturePng(contents) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const image = await contents.capturePage();
+      assert(!image.isEmpty(), 'Expected a rendered frame');
+      return image.toPNG();
+    } catch (error) {
+      if (process.platform !== 'darwin' || error.message !== 'UnknownVizError' || attempt >= 4) throw error;
+      contents.invalidate();
+      await delay(100 * (attempt + 1));
+    }
+  }
+}
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 // Original four-colour PNG from this project's previously accepted manual fixture.
 const imageSource = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPAAAACgCAIAAAC9uXYyAAAChElEQVR4nO3SoQ3CYBRG0XoMS7AVjknQ3YE9mAkNFlyTirq/Ib05X+4ALy9n+pqFNv37ALORA9pSA9pSW4G+3F7ao+XD5+ddwwMa6FRAA50KaKBTAQ10KqCBTgU00KmABjoV0ECnAhroVEADnQpooFMBDXQqoIFOBTTQqYAGOhXQQKcCGuhUQAOdCmigUwENdCqggU4FNNCpgAY6FdBApwIa6FRAA50KaKBTAQ10KqCBTgU00KmABjoV0ECnAhroVEADnQpooFMBDXQqoIFOBTTQqYAGOhXQQKcCGuhUQAOdCmigUwENdCqggU4FNNCpgAY6FdBApwIa6FRAA50KaKBTAQ10KqCBTgU00KmABjoV0ECnAhroVEADnQpooFMBDXQqoIFOBTTQqYAGOhXQQKcCGuhUQAOdCmigUwENdCqggU4FNNCpgAY6FdBApwIa6FRAA51qE7TZ0Qe0pQa0pbYC/X6ctEfLh+frR8MDGuhUQAOdCmigUwENdCqggU4FNNCpgAY6FdBApwIa6FRAA50KaKBTAQ10KqCBTgU00KmABjoV0ECnAhroVEADnQpooFMBDXQqoIFOBTTQqYAGOhXQQKcCGuhUQAOdCmigUwENdCqggU4FNNCpgAY6FdBApwIa6FRAA50KaKBTAQ10KqCBTgU00KmABjoV0ECnAhroVEADnQpooFMBDXQqoIFOBTTQqYAGOhXQQKcCGuhUQAOdCmigUwENdCqggU4FNNCpgAY6FdBApwIa6FRAA50KaKBTAQ10KqCBTgU00KmABjoV0ECnAhroVEADnQpooFMBDXQqoIFOBTTQqYAGOhXQQKcCGuhUm6DNjj6gLTWgLTWgLbUf/LgL0lFIMpwAAAAASUVORK5CYII=';
@@ -158,7 +172,7 @@ export async function runAgentMcpSmoke({ window, runtime, getState }) {
     await previewJs("document.querySelector('[data-node-id=\"mcp-button\"]').click()");
     await waitUntil(() => previewJs("document.querySelector('[data-node-id=\"mcp-target-text\"]')?.textContent.includes('Agent 跳转成功')"), 'exported HTML navigation');
     check('exported-html-runs-and-navigates-offline');
-    await writeFile(path.join(runtime, 'mcp-html.png'), (await preview.webContents.capturePage()).toPNG());
+    await writeFile(path.join(runtime, 'mcp-html.png'), await capturePng(preview.webContents));
     preview.destroy(); preview = null;
     const beforeRejectedExport = await readdir(path.dirname(rp.path));
     await mcp.call('yuanda_apply_commands', { expectedRevision: state.revision, commands: [{ type: 'addNode', pageId, node: { id: 'mcp-unsupported-input', type: 'input' } }] });
@@ -247,7 +261,20 @@ export async function runAgentMcpSmoke({ window, runtime, getState }) {
     await mcp.call('yuanda_undo', { expectedRevision: getState().revision });
     assert.deepEqual(getState().project, edited);
     check('mcp-folder-recursive-delete-references-selection-and-undo-redo');
-    assert.equal(schema.schemaRevision, 13);
+    assert.equal(schema.schemaRevision, 20);
+    assert.ok(schema.projectFields.includes('fidelity'));
+    assert.ok(schema.commands.some(value => value.startsWith('setProjectFidelity ')));
+    const fidelityBatch = {expectedRevision:getState().revision,commands:[{type:'setProjectFidelity',fidelity:'low'}]};
+    await mcp.call('yuanda_validate_commands',fidelityBatch);
+    assert.deepEqual(getState().project,edited);
+    await mcp.call('yuanda_apply_commands',fidelityBatch);
+    assert.deepEqual(getState().project,{...edited,fidelity:'low'});
+    await waitUntil(() => inspect("!!document.querySelector('[data-fidelity=low][aria-pressed=true]')"), 'MCP fidelity visible in toolbar');
+    const staleFidelity = await mcp.call('yuanda_apply_commands',fidelityBatch,true);
+    assert.equal(staleFidelity.code,'REVISION_CONFLICT');
+    await mcp.call('yuanda_undo',{expectedRevision:getState().revision});
+    assert.deepEqual(getState().project,edited);
+    check('mcp-fidelity-preflight-canvas-conflict-and-undo');
     assert.ok(schema.projectFields.includes('globalGuides'));
     assert.ok(schema.commands.some(value => value.startsWith('setProjectGuides ')));
     const guideRevision = getState().revision;
@@ -299,7 +326,7 @@ export async function runAgentMcpSmoke({ window, runtime, getState }) {
     assert.deepEqual(getState().project, edited);
     await mcp.call('yuanda_select', { expectedRevision: getState().revision, pageId, nodeIds: [] });
     await waitUntil(() => inspect("Boolean(document.querySelector('.design-node[data-node-id=\"mcp-title\"]'))"), 'editor final state');
-    await writeFile(path.join(runtime, 'mcp-editor.png'), (await window.webContents.capturePage()).toPNG());
+    await writeFile(path.join(runtime, 'mcp-editor.png'), await capturePng(window.webContents));
     assert.deepEqual(rendererErrors, []);
     const report = { ok: true, protocolVersion: initialized.protocolVersion, server: initialized.serverInfo, checks, files, rendererErrors,
       note: 'Actual hidden Electron production main, authenticated localhost API and standard stdio MCP child. UI readback and offline HTML execution are real; no vendor Axure process or client MCP discovery is claimed by this test.' };

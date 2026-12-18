@@ -26,7 +26,7 @@ for (const name of ['@modelcontextprotocol/server','@modelcontextprotocol/core',
   if(info.version!==packageInfo.dependencies[name])throw new Error(`MCP 依赖版本与锁定版本不同：${name}`);
   await cp(source,path.join(destination,'node_modules',name),{recursive:true});
 }
-for (const name of ['试玩指南.md', 'Agent接入.md', '文件说明.md']) await cp(path.join(root, 'docs', name), path.join(destination, 'docs', name));
+for (const name of ['试玩指南.md', 'Agent接入.md', '文件说明.md', '业务遗漏确认.md', 'Codex原型对话.md']) await cp(path.join(root, 'docs', name), path.join(destination, 'docs', name));
 await cp(path.join(root, 'LICENSE'), path.join(destination, 'LICENSE'));
 await writeFile(path.join(destination, 'package.json'), JSON.stringify({ name: packageInfo.name, productName: '原搭', version: packageInfo.version, type: 'module', main: 'app/main.mjs', license: 'MIT', dependencies:packageInfo.dependencies }, null, 2));
 const mcp={command:finalLayout.executable,args:[path.join(finalLayout.app,'scripts/yuanda-mcp.mjs'),'--connection',path.join(output,'data/connection.json')],env:{ELECTRON_RUN_AS_NODE:'1'}};
@@ -35,9 +35,12 @@ await writeFile(path.join(staging,'Agent-Codex配置.toml'),`[mcp_servers.yuanda
 await mkdir(path.join(staging,'projects'),{recursive:true});await mkdir(path.join(staging,'exports'),{recursive:true});
 await cp(path.join(root,'samples/rp-agent-demo-20261015-v2/原搭-图片与跳转演示.yuanda'),path.join(staging,'projects/原搭-图片与跳转演示.yuanda'));
 await cp(path.join(root,'samples/rp-agent-demo-20261015-v2/原搭-图片与跳转演示.rp'),path.join(staging,'exports/原搭-图片与跳转演示.rp'));
-await cp(path.join(root,'samples/yuanda/页面目录体验.yuanda'),path.join(staging,'projects/页面目录体验.yuanda'));
-await cp(path.join(root,'exports/页面目录体验.html'),path.join(staging,'exports/页面目录体验.html'));
-await writeFile(path.join(staging, '先读我.txt'), `原搭 ${packageInfo.version}\n\n双击「${mac?'原搭.app':'原搭.exe'}」打开。请保留整个文件夹，包括旁边的 projects、exports 和 data。\n这是开发预览便携版，不需要安装 Node.js。首次打开自带可编辑演示。\nRP支持基础图形、文字、多页、静态PNG与单击跳页；复杂内容会提示并停止导出。保存.yuanda工程保留全部编辑数据，导出HTML保留交互。\nRP演示工程在 projects/原搭-图片与跳转演示.yuanda，已生成RP在 exports。页面目录演示在 projects/页面目录体验.yuanda，对应HTML在 exports；含目录的RP导出暂不支持。\nAgent连接配置见 Agent-MCP配置.json / Agent-Codex配置.toml。\n个人项目放 projects，导出放 exports，恢复与Agent连接放 data；不要公开 data 里的连接令牌。\n这是单独的新版本，可通过“打开”选择旧版 .yuanda 文件。退出后可整体移动文件夹，移动后重新复制应用显示的 Agent 连接说明。\n${mac?'macOS 包仅供本机开发，使用临时签名，尚未经过 Developer ID 签名与 Apple 公证；不是面向他人分发的正式 Mac 安装包。请放在自己的可写开发目录，勿单独移动 .app 到 /Applications。\n':''}`);
+await cp(path.join(root,'samples/forms'),path.join(staging,'projects/forms'),{recursive:true});
+for (const sample of ['页面目录体验','周末放映室']) {
+  await cp(path.join(root,'samples/yuanda',sample+'.yuanda'),path.join(staging,'projects',sample+'.yuanda'));
+  await cp(path.join(root,'exports',sample+'.html'),path.join(staging,'exports',sample+'.html'));
+}
+await writeFile(path.join(staging, '先读我.txt'), `原搭 ${packageInfo.version}\n\n双击「${mac?'原搭.app':'原搭.exe'}」打开。请保留整个文件夹，包括旁边的 projects、exports 和 data。\n这是开发预览便携版，不需要安装 Node.js。首次打开自带可编辑演示。\n首次进入可点「试用交互」，选择 C5 并确认，再返回换座。稍后通过「帮助 → 开始与示例」返回。离线网页在 exports/周末放映室.html。\n两个表单练习文件在 projects/forms，可从「文件」菜单导入。截图识别仅在 Mac 上可用。\n请另存自己的副本，以免覆盖演示。\nRP支持基础图形、文字、多页、静态PNG与单击跳页；复杂内容会提示并停止导出。保存.yuanda工程保留全部编辑数据，导出HTML保留交互。\nRP演示工程在 projects/原搭-图片与跳转演示.yuanda，已生成RP在 exports。页面目录演示在 projects/页面目录体验.yuanda，对应HTML在 exports；含目录的RP导出暂不支持。\nAgent连接配置见 Agent-MCP配置.json / Agent-Codex配置.toml。\n个人项目放 projects，导出放 exports，恢复与Agent连接放 data；不要公开 data 里的连接令牌。\n这是单独的新版本，可通过“打开”选择旧版 .yuanda 文件。退出后可整体移动文件夹，移动后重新复制应用显示的 Agent 连接说明。\n${mac?'macOS 包仅供本机开发，使用临时签名，尚未经过 Developer ID 签名与 Apple 公证；不是面向他人分发的正式 Mac 安装包。请放在自己的可写开发目录，勿单独移动 .app 到 /Applications。\n':''}`);
 if (mac) {
   const run = promisify(execFile), environment = projectEnvironment(root);
   await mkdir(environment.TMPDIR, { recursive: true });
